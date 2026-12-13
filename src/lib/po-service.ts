@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma } from "../generated/prisma/client";
 import { audit } from "./audit";
 import { prisma, Tx } from "./db";
 import { computeRoute, DoaConfig, ROLE_LABELS, SpendType, toCents } from "./doa";
@@ -117,13 +117,12 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
   if (errs.length) throw new Error(errs.join(". "));
 
   return prisma.$transaction(async (tx) => {
-    const [site, vendor, doa] = await Promise.all([
-      tx.site.findUniqueOrThrow({ where: { id: input.siteId } }),
-      input.vendorId === "NEW"
-        ? tx.vendor.create({ data: { number: `NEW-${Date.now().toString(36).toUpperCase()}`, name: input.newVendorName!.trim(), isNew: true } })
-        : tx.vendor.findUniqueOrThrow({ where: { id: input.vendorId } }),
-      activeDoa(tx),
-    ]);
+    // One query at a time: a transaction runs on a single database connection.
+    const site = await tx.site.findUniqueOrThrow({ where: { id: input.siteId } });
+    const vendor = input.vendorId === "NEW"
+      ? await tx.vendor.create({ data: { number: `NEW-${Date.now().toString(36).toUpperCase()}`, name: input.newVendorName!.trim(), isNew: true } })
+      : await tx.vendor.findUniqueOrThrow({ where: { id: input.vendorId } });
+    const doa = await activeDoa(tx);
     const spendType = input.spendType as SpendType;
     const isLegal = !!input.isLegal;
     const projectCode = input.projectCode?.trim() || null;
@@ -257,10 +256,9 @@ export async function decisionFor(userId: string, poId: string, tx: Tx | typeof 
     return { step, decision: { ok: false as const, reason: "You raised this change order, so you cannot approve it" } };
   if (await tx.infoRequest.findFirst({ where: { stepId: step.id, answeredAt: null } }))
     return { step, decision: { ok: false as const, reason: "It is waiting for the requester to answer a question" } };
-  const [assignments, delegations] = await Promise.all([
-    tx.roleAssignment.findMany({ where: { role: step.role } }),
-    tx.delegation.findMany({ where: { delegateId: userId, revokedAt: null } }),
-  ]);
+  // Sequential, because tx may be a transaction (one connection).
+  const assignments = await tx.roleAssignment.findMany({ where: { role: step.role } });
+  const delegations = await tx.delegation.findMany({ where: { delegateId: userId, revokedAt: null } });
   const priorSignerIds = po.steps
     .filter((s) => s.status === "APPROVED" && s.revision === step.revision)
     .flatMap((s) => [s.actedById, s.onBehalfOfId])
