@@ -50,7 +50,7 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
                   <details><summary>{n.subject}</summary><pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{n.body}</pre></details>
                   {n.poId && <Link href={`/po/${n.poId}`}>Open PO</Link>}
                 </td>
-                <td>{n.sentAt ? <span className="tag green">Sent</span> : n.error ? <span className="tag red" title={n.error}>Failed</span> : <span className="tag gray">{configured ? "Queued" : "Not sent"}</span>}</td>
+                <td>{n.sentAt ? <span className="tag green">Sent</span> : n.error ? <><span className="tag red" title={n.error}>Failed</span><div className="muted" style={{ fontSize: 12, marginTop: 4, wordBreak: "break-word" }}>{n.error}</div></> : <span className="tag gray">{configured ? "Queued" : "Not sent"}</span>}</td>
               </tr>
             ))}
             {!rows.length && <tr><td colSpan={5} className="muted">No emails yet.</td></tr>}
