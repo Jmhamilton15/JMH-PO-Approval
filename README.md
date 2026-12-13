@@ -77,7 +77,7 @@ Use **Acting as** in the header to switch people.
 
 Confirmed by the site controller on 13 Dec 2026:
 
-- Site 3100 is Seneca Falls and uses a Site Purchasing Manager but no Local Purchasing Manager or Regional Supply Chain Manager.
+- Site 3100 is Seneca Falls. Its purchasing manager holds both the Local Purchasing Manager (direct) and Site Purchasing Manager (indirect) roles. It has no Regional Supply Chain Manager.
 - The Board step is not added for intercompany POs (the intercompany footnote caps approval at the Plant GM).
 - Approvals are sequential, lowest limit first. Roles that share a limit approve one after the other.
 

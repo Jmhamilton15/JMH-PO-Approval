@@ -22,7 +22,7 @@ async function main() {
     ["Blake Turner", "Operations Manager, Seneca Falls", []],
     ["Dana Brooks", "Buyer, Seneca Falls", [["BUYER", sf.id]]],
     ["Alex Rivera", "Buyer, Seneca Falls", [["BUYER", sf.id]]],
-    ["Chris Patel", "Purchasing Supervisor, Seneca Falls", [["SITE_PURCHASING_MGR", sf.id]]],
+    ["Chris Patel", "Purchasing Manager, Seneca Falls", [["LOCAL_PURCHASING_MGR", sf.id], ["SITE_PURCHASING_MGR", sf.id]]],
     ["Jordan Lee", "Site Controller, Seneca Falls", [["SITE_CONTROLLER", sf.id], ["DOA_ADMIN", null]]],
     ["Sam Ortiz", "Plant Manager, Seneca Falls", [["PLANT_GM", sf.id]]],
     ["Riley Chen", "Project Engineer, Sample Site", []],
@@ -57,7 +57,7 @@ async function main() {
   const config: DoaConfig = {
     ...FT_DOA_V5,
     sites: {
-      "3100": { optionalRoles: ["SITE_PURCHASING_MGR"], limitOverrides: {} },
+      "3100": { optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR"], limitOverrides: {} },
       // Demo of a stricter local DOA: indirect controller limit lowered from $10,000 to $5,000.
       "9100": {
         optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "REGIONAL_SCM"],
