@@ -15,13 +15,14 @@ async function main() {
     return;
   }
   const sf = await prisma.site.create({
-    data: { code: "3100", name: "Seneca Falls", address: "ITT - Industrial Process\n240 Fall Street\nSeneca Falls, New York 13148" },
+    data: { code: "3100", name: "Seneca Falls", bu: "Industrial Process", address: "ITT - Industrial Process\n240 Fall Street\nSeneca Falls, New York 13148" },
   });
   const s2 = await prisma.site.create({
-    data: { code: "9100", name: "Sample Site (demo)", address: "Sample Site\n100 Example Road\nAnytown, USA" },
+    data: { code: "9100", name: "Sample Site (demo)", bu: "Industrial Process", address: "Sample Site\n100 Example Road\nAnytown, USA" },
   });
 
-  const people: [string, string, [string, string | null][]][] = [
+  const IP = "Industrial Process";
+  const people: [string, string, [string, string | null, string?][]][] = [
     ["Pat Morgan", "Maintenance Planner, Seneca Falls", []],
     ["Blake Turner", "Operations Manager, Seneca Falls", []],
     ["Dana Brooks", "Buyer, Seneca Falls", [["BUYER", sf.id]]],
@@ -36,8 +37,8 @@ async function main() {
     ["Drew Walker", "Plant Manager, Sample Site", [["PLANT_GM", s2.id]]],
     ["Avery Shah", "Regional Supply Chain Manager", [["REGIONAL_SCM", null]]],
     ["Emerson Clark", "Regional Controller", [["DOA_ADMIN", null]]],
-    ["Jamie Foster", "BU CFO", [["BU_CFO", null]]],
-    ["Quinn Harper", "BU President", [["BU_PRESIDENT", null]]],
+    ["Jamie Foster", "BU CFO", [["BU_CFO", null, IP]]],
+    ["Quinn Harper", "BU President", [["BU_PRESIDENT", null, IP]]],
     ["Robin Ellis", "FT CFO", [["FT_CFO", null]]],
     ["Logan Price", "FT President", [["FT_PRESIDENT", null]]],
     ["Harper Stone", "ITT CFO", [["ITT_CFO", null]]],
@@ -52,7 +53,7 @@ async function main() {
         name,
         title,
         email: `${name.toLowerCase().replace(/[^a-z]+/g, ".")}@example.com`,
-        roles: { create: roles.map(([role, siteId]) => ({ role, siteId })) },
+        roles: { create: roles.map(([role, siteId, bu]) => ({ role, siteId, bu: bu ?? null })) },
       },
     });
     u[name] = { id: user.id, name, roles: roles.map(([role]) => ({ role })) };

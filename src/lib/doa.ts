@@ -180,5 +180,8 @@ export function fmtUsd(n: number): string {
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: n % 1 ? 2 : 0 });
 }
 
+/** Roles held for one business unit: they approve only at sites in that BU. */
+export const BU_ROLES = ["BU_CFO", "BU_PRESIDENT"];
+
 /** Roles held at one site. All other roles cover every site (BU, FT, ITT level). */
 export const SITE_ROLES = ["BUYER", "LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "SITE_CONTROLLER", "PLANT_GM"];

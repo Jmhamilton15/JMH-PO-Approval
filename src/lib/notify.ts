@@ -2,6 +2,7 @@
 // Resend when RESEND_API_KEY is set. EMAIL_REDIRECT_TO sends every email to one address instead of the
 // real recipient (for demos with made-up users); the intended recipient is shown in the email.
 import { businessDaysBetween } from "./business-days";
+import { covers } from "./sod";
 import { prisma } from "./db";
 import { ROLE_LABELS } from "./doa";
 
@@ -32,13 +33,14 @@ async function queue(to: Recipient[], d: Draft) {
 
 /** People who can act on the PO's current step now, including active delegates. */
 export async function currentApprovers(poId: string): Promise<(Recipient & { via?: string })[]> {
-  const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { steps: true, changeOrders: true } });
+  const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { steps: true, changeOrders: true, site: true } });
   const step = po.steps.find((s) => s.status === "PENDING");
   if (!step) return [];
   const co = step.revision ? po.changeOrders.find((c) => c.revision === step.revision) : null;
   const blocked = new Set([po.requesterId, co?.requesterId].filter(Boolean) as string[]);
   for (const s of po.steps) if (s.status === "APPROVED" && s.revision === step.revision) [s.actedById, s.onBehalfOfId].forEach((x) => x && blocked.add(x));
-  const holders = await prisma.roleAssignment.findMany({ where: { role: step.role, OR: [{ siteId: null }, { siteId: po.siteId }] }, include: { user: true } });
+  const holders = (await prisma.roleAssignment.findMany({ where: { role: step.role, OR: [{ siteId: null }, { siteId: po.siteId }] }, include: { user: true } }))
+    .filter((h) => covers(h, po.siteId, po.site.bu));
   const today = new Date(new Date().toISOString().slice(0, 10));
   const out: (Recipient & { via?: string })[] = [];
   for (const h of holders) {
@@ -166,7 +168,8 @@ export async function runReminders(now = new Date()) {
     if (waited >= ESCALATE_AFTER_DAYS && !(await prisma.notification.findFirst({ where: { stepId: step.id, kind: "ESCALATION" } }))) {
       const next = po.steps.find((s) => s.revision === step.revision && s.seq > step.seq);
       const roles = ["SITE_CONTROLLER", ...(next ? [next.role] : [])];
-      const holders = await prisma.roleAssignment.findMany({ where: { role: { in: roles }, OR: [{ siteId: null }, { siteId: po.siteId }] }, include: { user: true } });
+      const holders = (await prisma.roleAssignment.findMany({ where: { role: { in: roles }, OR: [{ siteId: null }, { siteId: po.siteId }] }, include: { user: true } }))
+        .filter((h) => covers(h, po.siteId, po.site.bu));
       const to: Recipient[] = holders.map((h) => ({ id: h.userId, name: h.user.name, email: h.user.email }));
       to.push({ id: po.requesterId, name: po.requester.name, email: po.requester.email });
       await queue(to, {

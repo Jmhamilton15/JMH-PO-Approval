@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { audit } from "./audit";
 import { prisma, Tx } from "./db";
 import { computeRoute, DoaConfig, ROLE_LABELS, SpendType, toCents } from "./doa";
-import { canAct } from "./sod";
+import { canAct, covers } from "./sod";
 import { attachmentProblems, storeAttachments, UploadFile } from "./attachments";
 import { detectSplit, SPLIT_WINDOW_DAYS, SplitCheck } from "./split";
 import { isPureReduction, linesTotal, sameLines, SimpleLine } from "./change";
@@ -228,7 +228,7 @@ async function loadPoForAction(tx: Tx, poId: string) {
 }
 
 export async function decisionFor(userId: string, poId: string, tx: Tx | typeof prisma = prisma) {
-  const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { steps: { orderBy: { seq: "asc" } } } });
+  const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { site: true, steps: { orderBy: { seq: "asc" } } } });
   const step = po.steps.find((s) => s.status === "PENDING");
   if (!step) return { step: null, decision: { ok: false as const, reason: "Nothing is waiting for approval" } };
   // For a change order, the person who raised the change is blocked as well as the original requester.
@@ -245,7 +245,7 @@ export async function decisionFor(userId: string, poId: string, tx: Tx | typeof 
     .filter((x): x is string => !!x);
   const decision = canAct(
     userId,
-    { role: step.role, status: step.status, siteId: po.siteId, requesterId: po.requesterId, priorSignerIds },
+    { role: step.role, status: step.status, siteId: po.siteId, siteBu: po.site.bu, requesterId: po.requesterId, priorSignerIds },
     assignments,
     delegations,
     new Date(),
@@ -395,15 +395,15 @@ export async function reclassifyPo(actor: Actor, poId: string, input: { spendTyp
 
 /** People who could act on a PO's current step right now, for display. */
 export async function eligibleApprovers(poId: string) {
-  const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { steps: true } });
+  const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { steps: true, site: true } });
   const step = po.steps.find((s) => s.status === "PENDING");
   if (!step) return [];
   const co = step.revision > 0 ? await prisma.changeOrder.findFirst({ where: { poId, revision: step.revision } }) : null;
   const blocked = [po.requesterId, co?.requesterId].filter(Boolean);
-  const holders = await prisma.roleAssignment.findMany({
+  const holders = (await prisma.roleAssignment.findMany({
     where: { role: step.role, OR: [{ siteId: null }, { siteId: po.siteId }] },
     include: { user: true },
-  });
+  })).filter((h) => covers(h, po.siteId, po.site.bu));
   const out: { name: string; via?: string }[] = [];
   const signed = po.steps.flatMap((s) => (s.status === "APPROVED" && s.revision === step.revision ? [s.actedById, s.onBehalfOfId] : []));
   for (const h of holders) {

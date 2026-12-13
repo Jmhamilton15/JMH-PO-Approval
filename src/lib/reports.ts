@@ -48,8 +48,8 @@ export async function accessList() {
     const dels = delegations.filter((d) => d.delegatorId === u.id).map((d) => `${d.delegate.name} ${d.startsOn.toISOString().slice(0, 10)} to ${d.endsOn.toISOString().slice(0, 10)}`).join("; ");
     if (!u.roles.length) rows.push([u.name, u.email, u.title, "(requester only)", "", "", "", "", dels]);
     for (const r of u.roles) {
-      const grant = changes.find((c) => c.userId === u.id && c.role === r.role && c.siteId === r.siteId);
-      rows.push([u.name, u.email, u.title, role(r.role), r.site ? r.site.code : "All sites",
+      const grant = changes.find((c) => c.userId === u.id && c.role === r.role && c.siteId === r.siteId && (c.bu ?? null) === (r.bu ?? null));
+      rows.push([u.name, u.email, u.title, role(r.role), r.site ? r.site.code : r.bu ? `${r.bu} BU` : "All sites",
         grant ? `${grant.proposedBy.name} / ${grant.reviewedBy?.name}` : "Initial load", grant ? iso(grant.reviewedAt) : "", grant?.reason ?? "", dels]);
     }
   }
@@ -63,7 +63,7 @@ export async function accessChanges(r: Range) {
   });
   return csv(
     ["requested_at", "change", "person", "doa_role", "site", "reason", "requested_by", "status", "reviewed_by", "reviewed_at", "review_comment"],
-    changes.map((c) => [iso(c.proposedAt), c.action, c.user.name, role(c.role), c.site?.code ?? "All sites", c.reason, c.proposedBy.name, c.status, c.reviewedBy?.name, iso(c.reviewedAt), c.reviewComment]),
+    changes.map((c) => [iso(c.proposedAt), c.action, c.user.name, role(c.role), c.site?.code ?? (c.bu ? `${c.bu} BU` : "All sites"), c.reason, c.proposedBy.name, c.status, c.reviewedBy?.name, iso(c.reviewedAt), c.reviewComment]),
   );
 }
 
@@ -84,6 +84,8 @@ export async function doaHistory() {
         }
       if (JSON.stringify((prev as typeof cfg).sites) !== JSON.stringify(cfg.sites)) diffs.push("site settings changed");
     }
+    const sc = v.siteChange as { code: string; name: string; bu: string; isNew: boolean } | null;
+    if (sc) diffs.unshift(`${sc.isNew ? "new site" : "site update"} ${sc.code} ${sc.name} (${sc.bu} BU)`);
     rows.push([v.versionNo, v.status, v.changeNote, diffs.join("; ") || (prev ? "no limit changes" : "initial version"),
       v.proposedBy.name, iso(v.proposedAt), v.reviewedBy?.name, iso(v.reviewedAt)]);
     if (v.status === "ACTIVE" || v.status === "SUPERSEDED") prev = cfg;

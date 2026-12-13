@@ -53,6 +53,8 @@ how the process would work. It runs on sample data with fictional people.
 | Classification | The requester picks direct or indirect; the first approver confirms or changes it (with a reason), and the "Direct material classification review" report lists every direct or reclassified PO for periodic review. |
 | Audit trail | Every action is logged. The database rejects UPDATE, DELETE and TRUNCATE on the log, and each event is SHA-256 hash-chained to the previous one. The Audit trail page verifies the chain. |
 | DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
+| Site setup | Adding or changing a site (name, BU, optional roles, stricter local limits) goes through the same maker-checker as a DOA change. Local limits can only be lower than the FT DOA. |
+| BU scoping | BU CFO and BU President are granted for one business unit and approve only at that BU's sites, including through a delegation. |
 | Access changes | Granting or removing an approval role is requested by one DOA Administrator and applied only after a different one approves. Neither can be the person whose access changes. Full history kept. |
 | Change control on POs | Increases re-route at the full new total, so a PO can't be approved low and raised later. The person who raised a change can't approve it. |
 | Split purchases | Likely splits are flagged at submission, need a written reason, and are visible to approvers and in the audit log. |
@@ -120,6 +122,7 @@ Use **Acting as** in the header to switch people.
 4. **Riley Chen**'s second steel order at the sample site is routed on $110,000, the total with the first order on the same project.
 5. **Jordan Lee** proposes a DOA change on the DOA matrix page, then **Emerson Clark** approves it.
 6. **Jordan Lee** adds a person on People & roles and requests a role for them, then **Emerson Clark** approves it.
+7. **Jordan Lee** adds a site on the Sites page (BU, optional roles, a stricter local limit), then **Emerson Clark** approves it on the DOA matrix page. The site is then available on new requisitions and role grants.
 7. **Audit trail** shows every step and confirms the hash chain is intact.
 
 ## Confirmed design decisions

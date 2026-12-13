@@ -1,4 +1,7 @@
+import Link from "next/link";
 import { prisma } from "@/lib/db";
+import type { SiteRecord } from "@/lib/admin-service";
+import { Diff } from "@/components/DoaDiff";
 import { DoaConfig, OPTIONAL_ROLES, ROLE_LABELS, SpendType } from "@/lib/doa";
 import { dt, STATUS_CLASS, usd0 } from "@/lib/format";
 import { activeDoa } from "@/lib/po-service";
@@ -6,24 +9,6 @@ import { requireUser } from "@/lib/session";
 import { proposeDoaAction, reviewDoaAction } from "@/app/actions";
 
 const TYPES: [SpendType, string][] = [["DIRECT", "Direct material"], ["INDIRECT", "Indirect expenses"]];
-
-function Diff({ from, to }: { from: DoaConfig; to: DoaConfig }) {
-  const changes: string[] = [];
-  for (const [st, name] of TYPES) {
-    to.matrices[st].forEach((e) => {
-      const old = from.matrices[st].find((x) => x.role === e.role);
-      if (old && old.limit !== e.limit) changes.push(`${name}: ${ROLE_LABELS[e.role]} ${usd0(old.limit)} → ${usd0(e.limit)}`);
-    });
-  }
-  for (const code of Object.keys(to.sites)) {
-    const a = from.sites[code], b = to.sites[code];
-    if (JSON.stringify(a?.optionalRoles) !== JSON.stringify(b.optionalRoles))
-      changes.push(`Site ${code} optional roles: ${(a?.optionalRoles ?? []).map((r) => ROLE_LABELS[r]).join(", ") || "none"} → ${b.optionalRoles.map((r) => ROLE_LABELS[r]).join(", ") || "none"}`);
-    if (JSON.stringify(a?.limitOverrides ?? {}) !== JSON.stringify(b.limitOverrides ?? {}))
-      changes.push(`Site ${code} local limits: ${JSON.stringify(a?.limitOverrides ?? {})} → ${JSON.stringify(b.limitOverrides)}`);
-  }
-  return changes.length ? <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul> : <p className="muted">No differences.</p>;
-}
 
 export default async function DoaPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { ok, error } = await searchParams;
@@ -66,8 +51,9 @@ export default async function DoaPage({ searchParams }: { searchParams: Promise<
       </div>
       <div className="card">
         <h2>Site settings</h2>
+        <p className="muted">Add or change sites on the <Link href="/sites">Sites</Link> page.</p>
         <table className="grid">
-          <thead><tr><th>Site</th><th>Optional roles in use</th><th>Stricter local limits</th></tr></thead>
+          <thead><tr><th>Site</th><th>BU</th><th>Optional roles in use</th><th>Stricter local limits</th></tr></thead>
           <tbody>
             {sites.map((s) => {
               const r = cfg.sites[s.code];
@@ -75,6 +61,7 @@ export default async function DoaPage({ searchParams }: { searchParams: Promise<
               return (
                 <tr key={s.id}>
                   <td>{s.code} {s.name}</td>
+                  <td>{s.bu}</td>
                   <td>{r?.optionalRoles.map((x) => ROLE_LABELS[x]).join(", ") || "None"}</td>
                   <td>{ov.join("; ") || "None (FT minimums apply)"}</td>
                 </tr>
@@ -88,7 +75,7 @@ export default async function DoaPage({ searchParams }: { searchParams: Promise<
         <div className="card">
           <h2>Change waiting for review: version {pending.versionNo}</h2>
           <p>Proposed by {pending.proposedBy.name} on {dt(pending.proposedAt)}: “{pending.changeNote}”</p>
-          <Diff from={cfg} to={pending.config as unknown as DoaConfig} />
+          <Diff from={cfg} to={pending.config as unknown as DoaConfig} site={pending.siteChange as unknown as SiteRecord | null} />
           {isAdmin && pending.proposedById !== me.id ? (
             <form>
               <input type="hidden" name="versionId" value={pending.id} />
@@ -121,34 +108,7 @@ export default async function DoaPage({ searchParams }: { searchParams: Promise<
                 </div>
               ))}
             </div>
-            {sites.map((s) => {
-              const r = cfg.sites[s.code] ?? { optionalRoles: [], limitOverrides: {} };
-              return (
-                <div key={s.id} style={{ borderTop: "1px solid #ddd", paddingTop: 8 }}>
-                  <h3>Site {s.code} {s.name}</h3>
-                  <div className="row">
-                    {OPTIONAL_ROLES.map((role) => (
-                      <label key={role} style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <input type="checkbox" style={{ width: "auto" }} name={`opt.${s.code}.${role}`} defaultChecked={r.optionalRoles.includes(role)} />
-                        {ROLE_LABELS[role]} in use
-                      </label>
-                    ))}
-                  </div>
-                  <div className="row">
-                    {TYPES.map(([st, name]) => (
-                      <div key={st}>
-                        <div className="muted">{name}: local limit (leave blank to use FT limit; can only be lower)</div>
-                        {cfg.matrices[st].map((e) => (
-                          <label key={e.role}>{ROLE_LABELS[e.role]}
-                            <input type="number" min="0" step="1" name={`ov.${s.code}.${st}.${e.role}`} defaultValue={r.limitOverrides?.[st]?.[e.role] ?? ""} />
-                          </label>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
+            <p className="muted">Site settings (optional roles and stricter local limits) are changed on the <Link href="/sites">Sites</Link> page.</p>
             <label>What changed and why (required)<textarea name="changeNote" required /></label>
             <button>Submit change for review</button>
           </form>
