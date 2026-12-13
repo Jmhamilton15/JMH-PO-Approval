@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { vendorReviewProblems } from "./vendor-service";
 import { detectSplit } from "./split";
 import { isPureReduction, sameLines } from "./change";
 import { attachmentProblems } from "./attachments";
@@ -138,4 +139,10 @@ describe("split purchase detection", () => {
   it("ignores small repeat buys that stay in the same band", () =>
     expect(detectSplit(config, { ...input, amount: 3_000 }, [{ reqNumber: "A", total: 2_000 }])).toBeNull());
   it("no others, no flag", () => expect(detectSplit(config, input, [])).toBeNull());
+});
+
+describe("vendor approval rules", () => {
+  it("vendor master approves someone else's request", () => expect(vendorReviewProblems({ status: "PENDING", requestedById: "b" }, "ap", true)).toEqual([]));
+  it("cannot approve own request", () => expect(vendorReviewProblems({ status: "PENDING", requestedById: "ap" }, "ap", true).length).toBe(1));
+  it("non vendor master refused", () => expect(vendorReviewProblems({ status: "PENDING", requestedById: "b" }, "x", false).length).toBe(1));
 });

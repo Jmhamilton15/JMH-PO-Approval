@@ -101,6 +101,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
       tx.glAccount.findUniqueOrThrow({ where: { id: input.glAccountId } }),
       activeDoa(tx),
     ]);
+    if (vendor.status !== "APPROVED") throw new Error(`Vendor ${vendor.number} ${vendor.name} is not approved for purchasing (${vendor.status.toLowerCase()})`);
     const spendType = gl.spendType as SpendType;
     const projectCode = input.projectCode?.trim() || null;
     const total = toCents(input.lines.reduce((s, l) => s + lineExtended(l), 0)) / 100;
@@ -443,6 +444,8 @@ export async function requestChange(actor: Actor, poId: string, input: { reason:
     const related = po.spendType === "DIRECT" ? await relatedDirectPos(tx, { siteId: po.siteId, vendorId: po.vendorId, projectCode: po.projectCode, excludeId: po.id }) : [];
     const routingAmount = toCents(newTotal + related.reduce((s, r) => s + Number(r.total), 0)) / 100;
     const reduction = isPureReduction(before, after);
+    if (!reduction && po.vendor.status !== "APPROVED")
+      throw new Error(`Vendor ${po.vendor.number} is ${po.vendor.status.toLowerCase()}, so this PO can only be reduced`);
 
     const co = await tx.changeOrder.create({
       data: {

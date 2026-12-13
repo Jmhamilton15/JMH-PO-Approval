@@ -8,6 +8,7 @@ import { DoaConfig, SpendType } from "@/lib/doa";
 import { actOnPo, activeDoa, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
 import type { SplitCheck } from "@/lib/split";
 import { fromFormData } from "@/lib/attachments";
+import { blockVendor, requestReactivation, requestVendor, reviewVendor } from "@/lib/vendor-service";
 import { requireUser } from "@/lib/session";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -209,4 +210,47 @@ export async function withdrawChangeAction(form: FormData) {
     redirect(`/po/${id}?error=${encodeURIComponent(msg(e))}`);
   }
   redirect(`/po/${id}?ok=Change withdrawn`);
+}
+
+export async function requestVendorAction(form: FormData) {
+  const user = await requireUser();
+  try {
+    await requestVendor(user, {
+      number: s(form, "number"), name: s(form, "name"), isIntercompany: form.get("isIntercompany") === "on",
+      address: s(form, "address"), taxId: s(form, "taxId"), reason: s(form, "reason"),
+    });
+  } catch (e) {
+    redirect(`/vendors?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect("/vendors?ok=Vendor requested. It can be used on POs once the Vendor Master approves it.");
+}
+
+export async function reviewVendorAction(decision: "approve" | "reject", form: FormData) {
+  const user = await requireUser();
+  try {
+    await reviewVendor(user, s(form, "id"), decision === "approve", s(form, "note"));
+  } catch (e) {
+    redirect(`/vendors?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect(`/vendors?ok=${decision === "approve" ? "Vendor approved" : "Vendor rejected"}`);
+}
+
+export async function blockVendorAction(form: FormData) {
+  const user = await requireUser();
+  try {
+    await blockVendor(user, s(form, "id"), s(form, "reason"));
+  } catch (e) {
+    redirect(`/vendors?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect("/vendors?ok=Vendor blocked for new POs");
+}
+
+export async function reactivateVendorAction(form: FormData) {
+  const user = await requireUser();
+  try {
+    await requestReactivation(user, s(form, "id"), s(form, "reason"));
+  } catch (e) {
+    redirect(`/vendors?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect("/vendors?ok=Reactivation requested");
 }

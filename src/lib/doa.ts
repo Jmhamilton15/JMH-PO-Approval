@@ -19,6 +19,7 @@ export const ROLE_LABELS: Record<string, string> = {
   FT_LEGAL: "FT Legal",
   BOARD: "Board of Directors",
   DOA_ADMIN: "DOA Administrator",
+  VENDOR_MASTER: "Vendor Master (AP)",
 };
 
 /** Roles marked "(If applicable)" in the DOA. A site turns them on in its settings. */

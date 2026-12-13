@@ -7,7 +7,7 @@ export default async function NewPo() {
   const me = await requireUser();
   const [sites, vendors, gls, doa] = await Promise.all([
     prisma.site.findMany({ orderBy: { code: "asc" } }),
-    prisma.vendor.findMany({ orderBy: { name: "asc" } }),
+    prisma.vendor.findMany({ where: { status: "APPROVED" }, orderBy: { name: "asc" } }),
     prisma.glAccount.findMany({ orderBy: { number: "asc" } }),
     activeDoa(),
   ]);
