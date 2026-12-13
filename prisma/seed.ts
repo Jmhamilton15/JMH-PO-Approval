@@ -10,6 +10,10 @@ const prisma = new PrismaClient();
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
 async function main() {
+  if ((await prisma.user.count()) > 0) {
+    console.log("Demo data already present; skipping seed.");
+    return;
+  }
   const sf = await prisma.site.create({
     data: { code: "3100", name: "Seneca Falls", address: "ITT - Industrial Process\n240 Fall Street\nSeneca Falls, New York 13148" },
   });

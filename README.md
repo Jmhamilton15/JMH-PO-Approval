@@ -56,11 +56,14 @@ npm test                      # DOA routing and segregation-of-duties tests
 
 `npm run db:reset` drops and reloads the demo database. Only point it at a throwaway database.
 
-## Host it for a demo
+## Host it for a demo (Render)
 
-Any Node host with a managed Postgres works (for example Render, Railway, or Vercel with Neon). Set
-`DATABASE_URL`, use `npm run build` as the build command and `npm start` to run, then run
-`npm run db:push && npm run db:seed` once against the hosted database.
+`render.yaml` is a Render Blueprint that creates a free web service and a free Postgres database.
+In Render choose **New > Blueprint**, pick this repository, and apply. On each start the app updates the
+schema and loads the demo data if the database is empty.
+
+Free tier limits: the app sleeps after 15 minutes without traffic and takes about a minute to wake, and the
+free database expires 30 days after creation (upgrade it to keep the data).
 
 ## Demo walkthrough
 
