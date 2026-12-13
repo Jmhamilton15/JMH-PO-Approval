@@ -17,6 +17,24 @@ how the process would work. It runs on sample data with fictional people.
   can only be lower than the FT limit.
 - **Delegation** with named delegate, date range and reason, replacing the letter or e-mail the DOA requires.
   Approvals made by a delegate are recorded as "X on behalf of Y".
+- **Change orders** on approved POs, by the requester or a site buyer. A change that only lowers quantities or
+  removes lines at approved prices applies immediately and is logged. Anything else (increase, price change, new
+  or swapped item) re-routes through the DOA at the new total, and the PO keeps its approved terms until then.
+  The PO number gains a revision (rev 1, rev 2...), and before and after lines are kept for every change.
+- **Split-purchase check.** When other POs to the same vendor at the same site in the last 30 days would,
+  together, need a higher approver than the new PO alone, the requester must explain why they are separate.
+  The flag and explanation are shown to every approver and kept on the PO.
+- **New vendor flag.** A requester can enter a vendor that isn't set up yet; the PO is flagged NEW VENDOR for
+  every approver, on the printout and in the CSV. Vendor approval and setup stay outside this app.
+- **Audit reports** (CSV, date filters): approval history, exceptions (splits, new vendors, change orders,
+  rejections, delegate approvals), user access list, access changes, DOA change history, and the full hash-chained
+  audit log. DOA Administrators record each quarterly access review, which saves a snapshot of all role holders.
+- **Email notifications** through Resend: approvers are emailed when a PO reaches them (delegates included),
+  requesters hear about approvals, rejections and change decisions, and the original final approver is told
+  about reductions. Daily reminders from 2 business days, escalation to the next approver and Site Controller at
+  5. Every email is kept in the Outbox page.
+- **Insights dashboard**: open approvals and their value, aging against the reminder and escalation thresholds,
+  oldest waiting POs, median time to approve, rejection rate, approved spend by site, and each approver's response time.
 - **Attachments** such as quotes and specs, added when the requisition is raised or while it is pending
   (by the requester or the approver it is waiting on). Up to 10 MB per file; PDF, image, Office, CSV, text and
   e-mail files only. Files are always downloaded, never shown inline.
@@ -34,6 +52,8 @@ how the process would work. It runs on sample data with fictional people.
 | Audit trail | Every action is logged. The database rejects UPDATE, DELETE and TRUNCATE on the log, and each event is SHA-256 hash-chained to the previous one. The Audit trail page verifies the chain. |
 | DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
 | Access changes | Granting or removing an approval role is requested by one DOA Administrator and applied only after a different one approves. Neither can be the person whose access changes. Full history kept. |
+| Change control on POs | Increases re-route at the full new total, so a PO can't be approved low and raised later. The person who raised a change can't approve it. |
+| Split purchases | Likely splits are flagged at submission, need a written reason, and are visible to approvers and in the audit log. |
 | Supporting evidence | Attachments cannot be changed or deleted (database trigger), and each file's SHA-256 fingerprint is in the audit log. |
 | Delegation evidence | Delegations are recorded with dates and reason, and can be revoked. |
 
@@ -43,7 +63,7 @@ how the process would work. It runs on sample data with fictional people.
 - IT general controls: an IT owner, access reviews, change management on the code, backups, environment separation.
 - ERP integration (or confirmation that SAP ONE workflow covers the site), vendor and GL master data from the ERP.
 - Attachments in object storage (e.g. S3 or Azure Blob) instead of the database, with virus scanning.
-- E-mail notifications and reminders, and PO change orders (re-approval on increase).
+- E-mail notifications and reminders (re-approval on increase).
 - Admin screens for vendors and GL accounts (seeded data only today), and a periodic access review report.
 
 ## Run it locally
@@ -71,6 +91,21 @@ Attachments are stored in the database, so they survive restarts on the free tie
 
 Free tier limits: the app sleeps after 15 minutes without traffic and takes about a minute to wake, and the
 free database expires 30 days after creation (upgrade it to keep the data).
+
+## Email notifications
+
+1. Sign up at resend.com with the address that should receive demo emails, then create an API key.
+2. In Render, open the po-approval service, go to **Environment**, and add:
+   - `RESEND_API_KEY`: the key from Resend
+   - `EMAIL_REDIRECT_TO`: your address (every demo email goes here, marked with who it was for)
+   - `CRON_SECRET`: any long random string
+3. For daily reminders, add two GitHub repository secrets (Settings > Secrets and variables > Actions):
+   `APP_URL` (your Render link) and `CRON_SECRET` (same value as in Render). The "Approval reminders"
+   workflow then runs every weekday at 8 AM New York time; you can also run it from the Actions tab.
+
+Without Resend, emails are still recorded in the Outbox. Resend's free plan sends only to your own address
+until a company domain is verified, which is why demo emails are redirected. Optional: `EMAIL_FROM`,
+`REMIND_AFTER_DAYS` (default 2), `ESCALATE_AFTER_DAYS` (default 5), `APP_URL` for links in emails.
 
 ## Demo walkthrough
 

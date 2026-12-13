@@ -2,9 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { dOnly, dt, fmtData, STATUS_CLASS, usd } from "@/lib/format";
-import { decisionFor, eligibleApprovers, relatedDirectPos, roleLabel } from "@/lib/po-service";
+import { canRequestChange, decisionFor, eligibleApprovers, relatedDirectPos, roleLabel } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
-import { actAction, addAttachmentsAction, cancelAction } from "@/app/actions";
+import type { SplitCheck } from "@/lib/split";
+import { actAction, addAttachmentsAction, cancelAction, withdrawChangeAction } from "@/app/actions";
 
 export default async function PoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { id } = await params;
@@ -31,20 +32,49 @@ export default async function PoPage({ params, searchParams }: { params: Promise
     prisma.auditEvent.findMany({ where: { entity: "PurchaseOrder", entityId: po.id }, orderBy: { id: "asc" } }),
   ]);
   const aggregated = Number(po.routingAmount) !== Number(po.total);
+  const changes = await prisma.changeOrder.findMany({ where: { poId: po.id }, orderBy: { revision: "asc" }, include: { requester: true } });
+  const pendingChange = changes.find((c) => c.status === "PENDING");
+  const mayChange = !pendingChange && (await canRequestChange(me.id, po));
+  const revisions = [...new Set(po.steps.map((s) => s.revision))];
 
   return (
     <>
       {ok && <div className="ok">{ok}</div>}
       {error && <div className="error">{error}</div>}
       <h1>
-        {po.reqNumber} {po.poNumber && <>· {po.poNumber}</>} <span className={STATUS_CLASS[po.status]}>{po.status}</span>
+        {po.reqNumber} {po.poNumber && <>· {po.poNumber}</>} {po.revision > 0 && <>rev {po.revision}</>}{" "}
+        <span className={STATUS_CLASS[po.status]}>{po.status}</span>
+        {pendingChange && <> <span className="tag amber">CHANGE PENDING</span></>}
+        {po.newVendor && <> <span className="tag red">NEW VENDOR</span></>}
       </h1>
+      {po.newVendor && (
+        <div className="note">
+          <strong>New vendor.</strong> {po.vendor.name} was not set up in the vendor master when this PO was raised.
+          Vendor approval and setup happen outside this app; confirm it is complete before the PO is issued.
+        </div>
+      )}
+      {po.splitFlagged && (() => {
+        const d = po.splitDetail as unknown as SplitCheck;
+        return (
+          <div className="error">
+            <strong>Possible split purchase.</strong> Same vendor in the last 30 days: {d.others.map((o) => `${o.reqNumber} (${usd(o.total)})`).join(", ")}.
+            Combined {usd(d.combinedAmount)} would need {roleLabel(d.combinedFinalRole)}; this PO alone needs {roleLabel(d.aloneFinalRole)}.
+            <div>Requester&apos;s explanation: “{po.splitReason}”</div>
+          </div>
+        );
+      })()}
+      {pendingChange && (
+        <div className="note">
+          Change order rev {pendingChange.revision} from {pendingChange.requester.name} ({usd(pendingChange.oldTotal)} → {usd(pendingChange.newTotal)})
+          is waiting for approval: “{pendingChange.reason}”. The PO stays at its approved terms until the change is approved.
+        </div>
+      )}
       <div className="row">
         <div className="card">
           <h2>Details</h2>
           <dl className="kv">
             <dt>Site</dt><dd>{po.site.code} {po.site.name}</dd>
-            <dt>Vendor</dt><dd>{po.vendor.number} {po.vendor.name} {po.isIntercompany && <span className="tag blue">Intercompany</span>}</dd>
+            <dt>Vendor</dt><dd>{po.vendor.isNew ? "" : po.vendor.number} {po.vendor.name} {po.isIntercompany && <span className="tag blue">Intercompany</span>}</dd>
             <dt>GL account</dt><dd>{po.glAccount.number} {po.glAccount.name}</dd>
             <dt>Spend type</dt><dd>{po.spendType === "DIRECT" ? "Direct material" : "Indirect"} {po.isLegal && <span className="tag blue">Legal</span>}</dd>
             <dt>Cost center</dt><dd>{po.costCenter}</dd>
@@ -59,6 +89,10 @@ export default async function PoPage({ params, searchParams }: { params: Promise
           <p><strong>Justification:</strong> {po.justification}</p>
           <div className="actions noprint">
             <Link className="btn secondary" href={`/po/${po.id}/print`}>Printable PO</Link>
+            {mayChange && <Link className="btn secondary" href={`/po/${po.id}/change`}>Change this PO</Link>}
+            {pendingChange && pendingChange.requesterId === me.id && (
+              <form action={withdrawChangeAction}><input type="hidden" name="poId" value={po.id} /><button className="secondary">Withdraw change</button></form>
+            )}
             <a className="btn secondary" href={`/po/${po.id}/csv`}>CSV</a>
           </div>
         </div>
@@ -70,8 +104,11 @@ export default async function PoPage({ params, searchParams }: { params: Promise
               {related.length > 0 && <> ({related.map((r) => r.reqNumber).join(", ")})</>}.
             </div>
           )}
+          {revisions.map((rev) => (
+          <div key={rev}>
+          {revisions.length > 1 && <h3 style={{ margin: "10px 0 4px" }}>{rev === 0 ? "Original approval" : `Change order rev ${rev}`}</h3>}
           <ol className="route">
-            {po.steps.map((s) => (
+            {po.steps.filter((s) => s.revision === rev).map((s) => (
               <li key={s.id} className={s.status}>
                 <span className="seq">{s.seq}</span>
                 <div>
@@ -93,6 +130,8 @@ export default async function PoPage({ params, searchParams }: { params: Promise
               </li>
             ))}
           </ol>
+          </div>
+          ))}
           {decision.ok ? (
             <form className="noprint" style={{ marginTop: 12 }}>
               <input type="hidden" name="poId" value={po.id} />
@@ -103,7 +142,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
               </div>
             </form>
           ) : (
-            po.status === "PENDING" && <p className="muted">You can't act on this step: {decision.reason}.</p>
+            (po.status === "PENDING" || pendingChange) && <p className="muted">You can't act on this step: {decision.reason}.</p>
           )}
           {po.status === "PENDING" && po.requesterId === me.id && (
             <form action={cancelAction} className="noprint" style={{ marginTop: 12 }}>
@@ -129,6 +168,27 @@ export default async function PoPage({ params, searchParams }: { params: Promise
           </tbody>
         </table>
       </div>
+      {changes.length > 0 && (
+        <div className="card">
+          <h2>Change orders</h2>
+          <table className="grid">
+            <thead><tr><th>Rev</th><th>Status</th><th>Raised by</th><th>Reason</th><th className="num">Before</th><th className="num">After</th><th>When</th></tr></thead>
+            <tbody>
+              {changes.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.revision}</td>
+                  <td><span className={STATUS_CLASS[c.status] ?? "tag gray"}>{c.status === "APPLIED" ? "APPLIED (reduction)" : c.status}</span></td>
+                  <td>{c.requester.name}</td>
+                  <td>{c.reason}</td>
+                  <td className="num">{usd(c.oldTotal)}</td>
+                  <td className="num">{usd(c.newTotal)}</td>
+                  <td>{dt(c.submittedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div className="card">
         <h2>Attachments ({attachments.length})</h2>
         {attachments.length ? (
@@ -149,7 +209,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
         ) : (
           <p className="muted">No files attached.</p>
         )}
-        {po.status === "PENDING" && (po.requesterId === me.id || decision.ok) && (
+        {(po.status === "PENDING" || pendingChange) && (po.requesterId === me.id || pendingChange?.requesterId === me.id || decision.ok) && (
           <form action={addAttachmentsAction} className="noprint" style={{ marginTop: 12 }}>
             <input type="hidden" name="poId" value={po.id} />
             <label>Add files (up to 5, 10 MB each). Files can't be removed once added.

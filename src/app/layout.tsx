@@ -21,10 +21,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <nav>
             <Link href="/">Dashboard</Link>
             <Link href="/po/new">New requisition</Link>
+            <Link href="/insights">Insights</Link>
             <Link href="/delegations">Delegations</Link>
             <Link href="/people">People &amp; roles</Link>
             <Link href="/doa">DOA matrix</Link>
             <Link href="/audit">Audit trail</Link>
+            <Link href="/reports">Reports</Link>
+            <Link href="/outbox">Outbox</Link>
           </nav>
           <form action={switchUser} className="switcher">
             <span>Acting as</span>

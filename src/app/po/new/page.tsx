@@ -22,7 +22,7 @@ export default async function NewPo() {
       <PoForm
         defaultSiteId={defaultSite}
         sites={sites.map((s) => ({ id: s.id, code: s.code, name: s.name }))}
-        vendors={vendors.map((v) => ({ id: v.id, label: `${v.number} ${v.name}`, isIntercompany: v.isIntercompany }))}
+        vendors={vendors.map((v) => ({ id: v.id, label: v.isNew ? `${v.name} (new, not set up)` : `${v.number} ${v.name}`, isIntercompany: v.isIntercompany }))}
         gls={gls.map((g) => ({ id: g.id, label: `${g.number} ${g.name}`, spendType: g.spendType as "DIRECT" | "INDIRECT", isLegal: g.isLegal }))}
         config={doa.config}
       />

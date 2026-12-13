@@ -18,6 +18,13 @@ services:
         fromDatabase:
           name: po-approval-db
           property: connectionString
+      # Email (optional). Set these in the Render dashboard; see README "Email notifications".
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_REDIRECT_TO
+        sync: false
+      - key: CRON_SECRET
+        sync: false
 
 databases:
   - name: po-approval-db

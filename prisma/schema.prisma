@@ -36,6 +36,7 @@ model User {
   roleProposed     RoleChange[]     @relation("rcProposer")
   roleReviewed     RoleChange[]     @relation("rcReviewer")
   attachments      Attachment[]
+  changeOrders     ChangeOrder[]
 }
 
 /// A user holds a DOA role. siteId null means the role covers every site (BU, FT, ITT level).
@@ -56,6 +57,8 @@ model Vendor {
   name           String
   isIntercompany Boolean         @default(false)
   orders         PurchaseOrder[]
+  /// Entered by a requester and not yet set up in the vendor master (setup happens outside this app).
+  isNew          Boolean         @default(false)
 }
 
 /// Spend type is fixed by the GL account so the requester cannot choose the approval chain.
@@ -118,6 +121,14 @@ model PurchaseOrder {
   lines          PoLine[]
   steps          ApprovalStep[]
   attachments    Attachment[]
+  revision       Int            @default(0)
+  changeOrders   ChangeOrder[]
+  /// Possible split purchase: other recent POs to the same vendor that together need a higher approver.
+  splitFlagged   Boolean        @default(false)
+  splitDetail    Json?
+  splitReason    String?
+  /// The vendor was new (not yet set up) when this PO was raised.
+  newVendor      Boolean        @default(false)
 }
 
 model PoLine {
@@ -145,6 +156,8 @@ model ApprovalStep {
   onBehalfOfId String?
   actedAt      DateTime?
   comment      String?
+  /// 0 = original approval; n = approval of change order revision n.
+  revision     Int           @default(0)
   po           PurchaseOrder @relation(fields: [poId], references: [id])
   actedBy      User?         @relation("actor", fields: [actedById], references: [id])
   onBehalfOf   User?         @relation("onBehalf", fields: [onBehalfOfId], references: [id])
@@ -215,4 +228,56 @@ model Attachment {
   uploadedAt   DateTime      @default(now())
   po           PurchaseOrder @relation(fields: [poId], references: [id])
   uploadedBy   User          @relation(fields: [uploadedById], references: [id])
+}
+
+/// A change to an approved PO. Increases and item changes re-route at the new total; pure reductions
+/// apply immediately. Previous and proposed lines are kept as snapshots for the audit record.
+model ChangeOrder {
+  id            String        @id @default(cuid())
+  poId          String
+  revision      Int
+  reason        String
+  status        String // PENDING | APPROVED | REJECTED | WITHDRAWN | APPLIED
+  oldTotal      Decimal       @db.Decimal(14, 2)
+  newTotal      Decimal       @db.Decimal(14, 2)
+  routingAmount Decimal       @db.Decimal(14, 2)
+  previousLines Json
+  proposedLines Json
+  requesterId   String
+  doaVersionId  String
+  submittedAt   DateTime      @default(now())
+  closedAt      DateTime?
+  po            PurchaseOrder @relation(fields: [poId], references: [id])
+  requester     User          @relation(fields: [requesterId], references: [id])
+
+  @@unique([poId, revision])
+}
+
+/// Quarterly user access review sign-off, with a snapshot of who held which role at that moment.
+model AccessReview {
+  id          String   @id @default(cuid())
+  reviewerId  String
+  reviewer    String
+  period      String
+  note        String
+  snapshot    Json
+  completedAt DateTime @default(now())
+}
+
+/// Email outbox. Every notification is recorded here whether or not an email service is configured.
+model Notification {
+  id        String    @id @default(cuid())
+  kind      String // APPROVAL_NEEDED | APPROVED | REJECTED | CHANGE_* | REDUCTION | REMINDER | ESCALATION
+  poId      String?
+  stepId    String?
+  toUserId  String?
+  toName    String
+  toEmail   String
+  subject   String
+  body      String
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+  error     String?
+
+  @@index([stepId, kind])
 }

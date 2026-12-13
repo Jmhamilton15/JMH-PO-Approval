@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { businessDaysBetween } from "./business-days";
+import { detectSplit } from "./split";
+import { isPureReduction, sameLines } from "./change";
 import { attachmentProblems } from "./attachments";
 import { roleChangeProblems } from "./admin-service";
 import { computeRoute, DoaConfig, FT_DOA_V5, validateConfig } from "./doa";
@@ -112,4 +115,36 @@ describe("attachment rules", () => {
     expect(attachmentProblems([f("empty.pdf", 0)]).length).toBe(1);
   });
   it("limits files per upload", () => expect(attachmentProblems([1, 2, 3, 4, 5, 6].map((i) => f(`${i}.pdf`))).length).toBe(1));
+});
+
+describe("change order rules", () => {
+  const oil = { qty: 2, uom: "DR", partNo: "99448902", description: "Mobil DTE 10", unitPrice: 3003.72 };
+  const kit = { qty: 1, uom: "KIT", partNo: "K1", description: "Kit", unitPrice: 500 };
+  it("lower quantity is a pure reduction", () => expect(isPureReduction([oil, kit], [{ ...oil, qty: 1 }, kit])).toBe(true));
+  it("removing a line is a pure reduction", () => expect(isPureReduction([oil, kit], [oil])).toBe(true));
+  it("price change is not", () => expect(isPureReduction([oil], [{ ...oil, qty: 1, unitPrice: 4000 }])).toBe(false));
+  it("swapping an item is not, even if cheaper", () => expect(isPureReduction([oil], [{ ...kit }])).toBe(false));
+  it("increase is not", () => expect(isPureReduction([oil], [{ ...oil, qty: 3 }])).toBe(false));
+  it("detects no change", () => expect(sameLines([oil, kit], [kit, oil])).toBe(true));
+});
+
+describe("split purchase detection", () => {
+  const input = { spendType: "INDIRECT" as const, amount: 9_000, siteCode: "NONE", isIntercompany: false, isLegal: false };
+  it("flags two POs that together exceed the controller limit", () => {
+    const r = detectSplit(config, input, [{ reqNumber: "A", total: 9_000 }]);
+    expect(r?.combinedAmount).toBe(18_000);
+    expect(r?.aloneFinalRole).toBe("SITE_CONTROLLER");
+    expect(r?.combinedFinalRole).toBe("PLANT_GM");
+  });
+  it("ignores small repeat buys that stay in the same band", () =>
+    expect(detectSplit(config, { ...input, amount: 3_000 }, [{ reqNumber: "A", total: 2_000 }])).toBeNull());
+  it("no others, no flag", () => expect(detectSplit(config, input, [])).toBeNull());
+});
+
+describe("business days", () => {
+  it("skips weekends", () => {
+    // Friday 2026-12-11 12:00 to Tuesday 2026-12-15 13:00 = Mon + Tue
+    expect(businessDaysBetween(new Date("2026-12-11T12:00:00Z"), new Date("2026-12-15T13:00:00Z"))).toBe(2);
+  });
+  it("less than a day is zero", () => expect(businessDaysBetween(new Date("2026-12-14T09:00:00Z"), new Date("2026-12-14T17:00:00Z"))).toBe(0));
 });
