@@ -6,7 +6,7 @@ import { activeDoa } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
 import type { SiteRecord } from "@/lib/admin-service";
 import { proposeSiteAction, saveSiteCodesAction } from "@/app/actions";
-import { CodeKind, KIND_LABEL } from "@/lib/site-codes";
+import { canEditSiteCodes, CodeKind, KIND_LABEL } from "@/lib/site-codes";
 
 const TYPES: [SpendType, string][] = [["DIRECT", "Direct material"], ["INDIRECT", "Indirect"]];
 
@@ -30,6 +30,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
   const lists = listSite
     ? await prisma.siteCode.findMany({ where: { siteId: listSite.id }, orderBy: { code: "asc" }, select: { kind: true, code: true, description: true } })
     : [];
+  const canEditLists = !!listSite && canEditSiteCodes(me, listSite.id);
   const cfg = active.config;
   const bus = [...new Set(sites.map((s) => s.bu).filter(Boolean))].sort();
   const editing = edit ? sites.find((s) => s.code === edit) : undefined;
@@ -83,7 +84,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
         <div className="card" id="lists">
           <h2>GL accounts and cost centers: {listSite.code} {listSite.name}</h2>
           <p className="muted" style={{ marginTop: -6 }}>
-            When a site has a list, requesters must pick from it. With no list, they type the value. Changes apply to new requisitions right away and are recorded in the audit trail.
+            When a site has a list, requesters must pick from it. With no list, they type the value. The site's Site Controller or a DOA Administrator keeps them up to date. Changes apply to new requisitions right away and are recorded in the audit trail.
             {" "}<Link href="/sites">Close</Link>
           </p>
           <div className="row" style={{ alignItems: "flex-start" }}>
@@ -100,7 +101,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
                       </table>
                     </div>
                   )}
-                  {isAdmin ? (
+                  {canEditLists ? (
                     <form action={saveSiteCodesAction}>
                       <input type="hidden" name="site" value={listSite.code} />
                       <input type="hidden" name="kind" value={kind} />
@@ -116,7 +117,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
                       </div>
                     </form>
                   ) : (
-                    <p className="muted">Only DOA Administrators can change these lists.</p>
+                    <p className="muted">Only this site&apos;s Site Controller or a DOA Administrator can change these lists.</p>
                   )}
                 </div>
               );

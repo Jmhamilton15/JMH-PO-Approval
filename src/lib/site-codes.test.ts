@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeLabel, diffCodes, findCode, parseCodeList } from "./site-codes";
+import { canEditSiteCodes, codeLabel, diffCodes, findCode, parseCodeList } from "./site-codes";
 
 describe("parseCodeList", () => {
   it("reads CSV with a header and quoted commas", () => {
@@ -40,5 +40,14 @@ describe("diffCodes", () => {
   it("lists added, removed and renamed codes", () => {
     expect(diffCodes([{ code: "A", description: "x" }, { code: "B", description: "" }], [{ code: "A", description: "y" }, { code: "C", description: "" }]))
       .toEqual({ added: ["C"], removed: ["B"], renamed: ["A"] });
+  });
+});
+
+describe("canEditSiteCodes", () => {
+  it("allows DOA admins anywhere and Site Controllers only at their own site", () => {
+    expect(canEditSiteCodes({ roles: [{ role: "DOA_ADMIN", siteId: null }] }, "s1")).toBe(true);
+    expect(canEditSiteCodes({ roles: [{ role: "SITE_CONTROLLER", siteId: "s1" }] }, "s1")).toBe(true);
+    expect(canEditSiteCodes({ roles: [{ role: "SITE_CONTROLLER", siteId: "s2" }] }, "s1")).toBe(false);
+    expect(canEditSiteCodes({ roles: [{ role: "BUYER", siteId: "s1" }] }, "s1")).toBe(false);
   });
 });

@@ -77,3 +77,7 @@ export function diffCodes(before: SiteCodeRow[], after: SiteCodeRow[]) {
     renamed: after.filter((r) => b.has(r.code) && b.get(r.code) !== r.description).map((r) => r.code),
   };
 }
+
+/** DOA Administrators can edit any site's lists; a Site Controller can edit their own site's. */
+export const canEditSiteCodes = (actor: { roles: { role: string; siteId?: string | null }[] }, siteId: string) =>
+  actor.roles.some((r) => r.role === "DOA_ADMIN" || (r.role === "SITE_CONTROLLER" && r.siteId === siteId));

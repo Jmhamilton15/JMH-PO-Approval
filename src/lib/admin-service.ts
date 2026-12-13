@@ -1,7 +1,7 @@
 import { audit } from "./audit";
 import { prisma } from "./db";
 import { BU_ROLES, DoaConfig, OPTIONAL_ROLES, ROLE_LABELS, SITE_ROLES, SiteRules, validateConfig } from "./doa";
-import { CodeKind, diffCodes, parseCodeList } from "./site-codes";
+import { canEditSiteCodes, CodeKind, diffCodes, parseCodeList } from "./site-codes";
 
 type Actor = { id: string; name: string; roles: { role: string }[] };
 
@@ -230,8 +230,10 @@ export async function attestAccessReview(actor: Actor, period: string, note: str
  * Replaces a site's GL account or cost center list. An empty list turns the field back to free text.
  * Takes effect at once; the audit trail records who changed it, why, and which codes changed.
  */
-export async function replaceSiteCodes(actor: Actor, siteCode: string, kind: CodeKind, text: string, changeNote: string) {
-  if (!isDoaAdmin(actor)) throw new Error("Only a DOA Administrator can change GL account and cost center lists");
+export async function replaceSiteCodes(
+  actor: { id: string; name: string; roles: { role: string; siteId?: string | null }[] },
+  siteCode: string, kind: CodeKind, text: string, changeNote: string,
+) {
   if (kind !== "GL" && kind !== "CC") throw new Error("Unknown list");
   if (!changeNote.trim()) throw new Error("Say what is changing and why");
   if (changeNote.length > 1000) throw new Error("The reason is too long (1,000 characters at most)");
@@ -240,6 +242,7 @@ export async function replaceSiteCodes(actor: Actor, siteCode: string, kind: Cod
   return prisma.$transaction(async (tx) => {
     const site = await tx.site.findUnique({ where: { code: siteCode } });
     if (!site) throw new Error(`Site ${siteCode} not found`);
+    if (!canEditSiteCodes(actor, site.id)) throw new Error(`Only site ${site.code}'s Site Controller or a DOA Administrator can change its lists`);
     const before = await tx.siteCode.findMany({ where: { siteId: site.id, kind }, select: { code: true, description: true } });
     const diff = diffCodes(before, rows);
     await tx.siteCode.deleteMany({ where: { siteId: site.id, kind } });
