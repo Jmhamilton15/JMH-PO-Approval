@@ -62,7 +62,7 @@ table.grid tbody tr { transition: background .12s; }
 table.grid tbody tr:hover td { background: #F8FAFE; }
 table.grid tr:last-child td { border-bottom: 0; }
 table.grid .num { text-align: right; font-variant-numeric: tabular-nums; }
-table.grid td a { font-weight: 700; text-decoration: none; }
+table.grid td a { font-weight: 700; text-decoration: none; white-space: nowrap; }
 table.grid tr.total td { font-weight: 700; background: var(--blue-50); border-top: 2px solid var(--blue); border-bottom: 0; }
 
 /* ---------- Pills, notices ---------- */
