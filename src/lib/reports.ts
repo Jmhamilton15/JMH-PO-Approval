@@ -122,11 +122,44 @@ export async function auditLog(r: Range) {
     events.map((e) => [e.id, iso(e.at), e.actor, e.entity, e.entityId, e.action, JSON.stringify(e.data), e.prevHash, e.hash]));
 }
 
+/**
+ * Direct vs indirect is chosen by the requester, so this lists every PO that was classified as direct
+ * at any point (asked for or confirmed), plus any PO whose classification was changed. Reviewers check
+ * that the cheaper-to-approve direct route was used only for direct material.
+ */
+export async function classificationReview(r: Range) {
+  const pos = await prisma.purchaseOrder.findMany({
+    where: {
+      submittedAt: between(r),
+      OR: [{ spendType: "DIRECT" }, { requestedSpendType: "DIRECT" }, { classificationChanged: true }],
+    },
+    orderBy: { submittedAt: "asc" },
+    include: { site: true, vendor: true, requester: true, classificationConfirmedBy: true, lines: { orderBy: { lineNo: "asc" }, take: 1 } },
+  });
+  const events = await prisma.auditEvent.findMany({
+    where: { entity: "PurchaseOrder", action: "RECLASSIFIED", entityId: { in: pos.map((p) => p.id) } },
+  });
+  return csv(
+    ["submitted_at", "req_number", "po_number", "status", "site", "vendor", "gl_account", "cost_center", "project", "first_line", "total",
+      "requester", "requested_type", "requested_legal", "final_type", "final_legal", "changed", "confirmed_or_changed_by", "confirmed_at", "change_reason"],
+    pos.map((p) => {
+      const ev = events.find((e) => e.entityId === p.id);
+      return [
+        iso(p.submittedAt), p.reqNumber, p.poNumber, p.status, p.site.code, p.vendor.name, p.glAccount, p.costCenter, p.projectCode,
+        p.lines[0]?.description, p.total, p.requester.name, p.requestedSpendType, p.requestedLegal ? "Y" : "N", p.spendType, p.isLegal ? "Y" : "N",
+        p.classificationChanged ? "Y" : "N", p.classificationConfirmedBy?.name, iso(p.classificationConfirmedAt),
+        ev ? (ev.data as { comment?: string }).comment : "",
+      ];
+    }),
+  );
+}
+
 export const REPORTS = {
   approvals: { title: "Approval history", fn: approvalHistory, dated: true, about: "Every approval and rejection: PO, DOA role and limit, approver, delegate, comment, DOA version." },
   exceptions: { title: "Exceptions", fn: exceptions, dated: true, about: "Possible splits with reasons, new vendors, change orders, rejections, and approvals made by delegates." },
   access: { title: "User access list", fn: accessList, dated: false, about: "Who holds each DOA role today, how it was granted, and active delegations. Use for quarterly access reviews." },
   "access-changes": { title: "Access changes", fn: accessChanges, dated: true, about: "Every role grant and removal, with requester, approver and reason." },
+  classification: { title: "Direct material classification review", fn: classificationReview, dated: true, about: "Every PO classified as direct material, or reclassified, with who chose the type and who confirmed or changed it." },
   doa: { title: "DOA change history", fn: doaHistory, dated: false, about: "Every DOA version with who proposed and approved it, and the limits that changed." },
   audit: { title: "Full audit log", fn: auditLog, dated: true, about: "Every event with its hash chain, so the log can be verified independently." },
 } as const;

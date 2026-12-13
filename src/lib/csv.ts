@@ -21,7 +21,7 @@ export async function posToCsv(where: { id?: string; status?: string }) {
     where,
     orderBy: { submittedAt: "asc" },
     include: {
-      site: true, vendor: true, glAccount: true, requester: true, doaVersion: true,
+      site: true, vendor: true, requester: true, doaVersion: true,
       lines: { orderBy: { lineNo: "asc" } },
       steps: { orderBy: { seq: "asc" }, include: { actedBy: true } },
     },
@@ -32,7 +32,7 @@ export async function posToCsv(where: { id?: string; status?: string }) {
     for (const l of p.lines) {
       rows.push(
         [
-          p.poNumber, p.revision, p.reqNumber, p.status, p.site.code, p.vendor.isNew ? "" : p.vendor.number, p.vendor.name, p.newVendor ? "Y" : "N", p.glAccount.number, p.spendType,
+          p.poNumber, p.revision, p.reqNumber, p.status, p.site.code, p.vendor.isNew ? "" : p.vendor.number, p.vendor.name, p.newVendor ? "Y" : "N", p.glAccount, p.spendType,
           p.costCenter, p.projectCode, p.paymentTerms, p.freightTerms, p.fobPoint, p.shipVia, p.quoteRef,
           p.neededBy?.toISOString().slice(0, 10), l.lineNo, l.qty, l.uom, l.partNo, l.description, l.unitPrice, l.extended, p.total,
           p.requester.name, last ? `${last.actedBy?.name} (${roleLabel(last.role)})` : "", p.closedAt?.toISOString(), p.doaVersion.versionNo,

@@ -37,6 +37,7 @@ model User {
   roleReviewed     RoleChange[]     @relation("rcReviewer")
   attachments      Attachment[]
   changeOrders     ChangeOrder[]
+  classified       PurchaseOrder[]  @relation("classifier")
 }
 
 /// A user holds a DOA role. siteId null means the role covers every site (BU, FT, ITT level).
@@ -61,16 +62,6 @@ model Vendor {
   isNew          Boolean         @default(false)
 }
 
-/// Spend type is fixed by the GL account so the requester cannot choose the approval chain.
-model GlAccount {
-  id        String          @id @default(cuid())
-  number    String          @unique
-  name      String
-  spendType String // DIRECT | INDIRECT
-  isLegal   Boolean         @default(false)
-  orders    PurchaseOrder[]
-}
-
 /// Versioned DOA limits. A change is proposed by one admin and must be approved by a different admin.
 model DoaVersion {
   id           String          @id @default(cuid())
@@ -88,47 +79,55 @@ model DoaVersion {
 }
 
 model PurchaseOrder {
-  id             String         @id @default(cuid())
-  reqNumber      String         @unique
-  poNumber       String?        @unique
-  siteId         String
-  requesterId    String
-  vendorId       String
-  glAccountId    String
-  spendType      String
-  isIntercompany Boolean
-  isLegal        Boolean
-  costCenter     String
-  projectCode    String?
-  justification  String
-  fobPoint       String?
-  freightTerms   String?
-  paymentTerms   String?
-  shipVia        String?
-  quoteRef       String?
-  neededBy       DateTime?
-  total          Decimal        @db.Decimal(14, 2)
-  routingAmount  Decimal        @db.Decimal(14, 2)
-  status         String // PENDING | APPROVED | REJECTED | CANCELLED
-  doaVersionId   String
-  submittedAt    DateTime       @default(now())
-  closedAt       DateTime?
-  site           Site           @relation(fields: [siteId], references: [id])
-  requester      User           @relation("requester", fields: [requesterId], references: [id])
-  vendor         Vendor         @relation(fields: [vendorId], references: [id])
-  glAccount      GlAccount      @relation(fields: [glAccountId], references: [id])
-  doaVersion     DoaVersion     @relation(fields: [doaVersionId], references: [id])
-  lines          PoLine[]
-  steps          ApprovalStep[]
-  attachments    Attachment[]
-  revision       Int            @default(0)
-  changeOrders   ChangeOrder[]
+  id                          String         @id @default(cuid())
+  reqNumber                   String         @unique
+  poNumber                    String?        @unique
+  siteId                      String
+  requesterId                 String
+  vendorId                    String
+  /// Free text: sites do not share a chart of accounts.
+  glAccount                   String
+  /// DIRECT | INDIRECT. Chosen by the requester; the first approver confirms or changes it.
+  spendType                   String
+  /// What the requester chose, kept even if an approver changes the classification.
+  requestedSpendType          String
+  requestedLegal              Boolean        @default(false)
+  classificationConfirmedById String?
+  classificationConfirmedAt   DateTime?
+  classificationChanged       Boolean        @default(false)
+  classificationConfirmedBy   User?          @relation("classifier", fields: [classificationConfirmedById], references: [id])
+  isIntercompany              Boolean
+  isLegal                     Boolean
+  costCenter                  String
+  projectCode                 String?
+  justification               String
+  fobPoint                    String?
+  freightTerms                String?
+  paymentTerms                String?
+  shipVia                     String?
+  quoteRef                    String?
+  neededBy                    DateTime?
+  total                       Decimal        @db.Decimal(14, 2)
+  routingAmount               Decimal        @db.Decimal(14, 2)
+  status                      String // PENDING | APPROVED | REJECTED | CANCELLED
+  doaVersionId                String
+  submittedAt                 DateTime       @default(now())
+  closedAt                    DateTime?
+  site                        Site           @relation(fields: [siteId], references: [id])
+  requester                   User           @relation("requester", fields: [requesterId], references: [id])
+  vendor                      Vendor         @relation(fields: [vendorId], references: [id])
+  doaVersion                  DoaVersion     @relation(fields: [doaVersionId], references: [id])
+  lines                       PoLine[]
+  steps                       ApprovalStep[]
+  attachments                 Attachment[]
+  revision                    Int            @default(0)
+  changeOrders                ChangeOrder[]
   /// Possible split purchase: other recent POs to the same vendor that together need a higher approver.
-  splitFlagged   Boolean        @default(false)
-  splitDetail    Json?
-  splitReason    String?
+  splitFlagged                Boolean        @default(false)
+  splitDetail                 Json?
+  splitReason                 String?
   /// The vendor was new (not yet set up) when this PO was raised.
-  newVendor      Boolean        @default(false)
+  newVendor                   Boolean        @default(false)
 }
 
 model PoLine {

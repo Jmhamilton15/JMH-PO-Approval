@@ -83,3 +83,5 @@ code.hash { font-size:11px; color: var(--muted); }
   table.stack tr.total td { border: 0; width: auto !important; background: transparent; }
   table.stack td input { margin-top: 0; }
 }
+.check { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-weight: normal; }
+.check input { width: auto; margin: 0; }

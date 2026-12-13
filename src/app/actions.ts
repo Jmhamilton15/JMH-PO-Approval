@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { addPerson, attestAccessReview, createDelegation, proposeDoa, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
 import { DoaConfig, SpendType } from "@/lib/doa";
-import { actOnPo, activeDoa, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
+import { actOnPo, activeDoa, reclassifyPo, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
 import type { SplitCheck } from "@/lib/split";
 import { fromFormData } from "@/lib/attachments";
 import { dispatch, notifyLatest, runReminders } from "@/lib/notify";
@@ -31,7 +31,9 @@ export async function submitPoAction(_prev: { error?: string; split?: SplitCheck
     const po = await submitPo(user, {
       siteId: s(form, "siteId"),
       vendorId: s(form, "vendorId"),
-      glAccountId: s(form, "glAccountId"),
+      glAccount: s(form, "glAccount"),
+      spendType: s(form, "spendType"),
+      isLegal: s(form, "isLegal") === "on",
       costCenter: s(form, "costCenter"),
       projectCode: s(form, "projectCode"),
       justification: s(form, "justification"),
@@ -66,6 +68,19 @@ export async function actAction(decision: "APPROVE" | "REJECT", form: FormData) 
   }
   revalidatePath("/");
   redirect(`/po/${id}?ok=${action === "APPROVE" ? "Approved" : "Rejected"}`);
+}
+
+export async function reclassifyAction(form: FormData) {
+  const user = await requireUser();
+  const id = s(form, "poId");
+  try {
+    await reclassifyPo(user, id, { spendType: s(form, "newSpendType"), isLegal: s(form, "newIsLegal") === "on", comment: s(form, "comment") });
+    await notify(id);
+  } catch (e) {
+    redirect(`/po/${id}?error=${encodeURIComponent(msg(e))}`);
+  }
+  revalidatePath("/");
+  redirect(`/po/${id}?ok=${encodeURIComponent("Reclassified and re-routed")}`);
 }
 
 export async function cancelAction(form: FormData) {

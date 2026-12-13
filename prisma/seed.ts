@@ -3,7 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { createDelegation } from "../src/lib/admin-service";
 import { audit } from "../src/lib/audit";
 import { DoaConfig, FT_DOA_V5 } from "../src/lib/doa";
-import { actOnPo, requestChange, submitPo } from "../src/lib/po-service";
+import { actOnPo, reclassifyPo, requestChange, submitPo } from "../src/lib/po-service";
 
 const prisma = new PrismaClient();
 
@@ -85,20 +85,14 @@ async function main() {
     await audit(tx, { actorId: u["Emerson Clark"].id, actor: "Emerson Clark", entity: "DoaVersion", entityId: v1.id, action: "DOA_ACTIVATED", data: { versionNo: 1 } });
   });
 
-  const gl = Object.fromEntries(
-    await Promise.all(
-      (
-        [
-          ["1310", "Inventory - raw materials", "DIRECT", false],
-          ["1320", "Inventory - purchased components", "DIRECT", false],
-          ["6110", "MRO supplies", "INDIRECT", false],
-          ["6120", "Repairs and maintenance", "INDIRECT", false],
-          ["6310", "Professional services - consulting", "INDIRECT", false],
-          ["6320", "Legal fees", "INDIRECT", true],
-        ] as const
-      ).map(async ([number, name, spendType, isLegal]) => [number, await prisma.glAccount.create({ data: { number, name, spendType, isLegal } })]),
-    ),
-  );
+  // Sites don't share a chart of accounts, so the GL account is free text and the requester picks the type.
+  const gl = {
+    "1310": { glAccount: "1310 Inventory - raw materials", spendType: "DIRECT" },
+    "1320": { glAccount: "1320 Inventory - purchased components", spendType: "DIRECT" },
+    "6110": { glAccount: "6110 MRO supplies", spendType: "INDIRECT" },
+    "6120": { glAccount: "6120 Repairs and maintenance", spendType: "INDIRECT" },
+    "6320": { glAccount: "6320 Legal fees", spendType: "INDIRECT", isLegal: true },
+  } as const;
   const ven = Object.fromEntries(
     await Promise.all(
       (
@@ -117,7 +111,7 @@ async function main() {
   const fastenal = await submitPo(u["Pat Morgan"], {
     siteId: sf.id,
     vendorId: ven["4915"].id,
-    glAccountId: gl["6110"].id,
+    ...gl["6110"],
     costCenter: "2 SHOP",
     justification: "Need for Toshiba asset #5865 in 2 shop for hydraulic oil table, we are out. Thursday pick up in MN.",
     quoteRef: "133491",
@@ -130,7 +124,7 @@ async function main() {
   const castings = await submitPo(u["Dana Brooks"], {
     siteId: sf.id,
     vendorId: ven["5001"].id,
-    glAccountId: gl["1320"].id,
+    ...gl["1320"],
     costCenter: "PROD-ASSY",
     projectCode: "PRJ-3196-HOUSINGS",
     justification: "Q1 pump housing castings per supply agreement forecast.",
@@ -147,7 +141,7 @@ async function main() {
   const s2a = await submitPo(u["Riley Chen"], {
     siteId: s2.id,
     vendorId: ven["5002"].id,
-    glAccountId: gl["1310"].id,
+    ...gl["1310"],
     costCenter: "S2-FAB",
     projectCode: "PRJ-S2-SKID",
     justification: "Plate steel for skid fabrication, phase 1.",
@@ -157,7 +151,7 @@ async function main() {
   await submitPo(u["Riley Chen"], {
     siteId: s2.id,
     vendorId: ven["5002"].id,
-    glAccountId: gl["1310"].id,
+    ...gl["1310"],
     costCenter: "S2-FAB",
     projectCode: "PRJ-S2-SKID",
     justification: "Plate steel for skid fabrication, phase 2.",
@@ -168,7 +162,7 @@ async function main() {
   await submitPo(u["Blake Turner"], {
     siteId: sf.id,
     vendorId: ven["5003"].id,
-    glAccountId: gl["6320"].id,
+    ...gl["6320"],
     costCenter: "ADMIN",
     justification: "Outside counsel review of a customer terms dispute.",
     lines: [{ qty: 1, uom: "LOT", description: "Legal review, fixed fee", unitPrice: 15000 }],
@@ -178,7 +172,7 @@ async function main() {
   await submitPo(u["Dana Brooks"], {
     siteId: sf.id,
     vendorId: ven["7001"].id,
-    glAccountId: gl["1320"].id,
+    ...gl["1320"],
     costCenter: "PROD-ASSY",
     justification: "Intercompany purchase of impellers for customer order.",
     lines: [{ qty: 800, uom: "EA", partNo: "IMP-3196-8", description: "Impeller, CD4MCuN, 8 in", unitPrice: 500 }],
@@ -189,7 +183,7 @@ async function main() {
   const repair = await submitPo(u["Pat Morgan"], {
     siteId: sf.id,
     vendorId: ven["4915"].id,
-    glAccountId: gl["6120"].id,
+    ...gl["6120"],
     costCenter: "2 SHOP",
     justification: "Rebuild kit and seals for hydraulic press.",
     lines: [{ qty: 1, uom: "KIT", partNo: "HP-RBK-22", description: "Hydraulic press rebuild kit", unitPrice: 12450 }],
@@ -210,13 +204,25 @@ async function main() {
   const rejected = await submitPo(u["Pat Morgan"], {
     siteId: sf.id,
     vendorId: ven["4915"].id,
-    glAccountId: gl["6110"].id,
+    ...gl["6110"],
     costCenter: "2 SHOP",
     justification: "Shop vacuum.",
     splitReason: "Unrelated to the oil and press repair orders; separate need from a different area.",
     lines: [{ qty: 1, uom: "EA", description: "Shop vacuum, 16 gallon", unitPrice: 1850 }],
   });
   await actOnPo(u["Chris Patel"], rejected.id, "REJECT", "Use the vacuum on the MRO blanket order instead");
+
+  // 8. Requester picked direct material for shop supplies; the buyer changed it to indirect, so it re-routed.
+  const gloves = await submitPo(u["Pat Morgan"], {
+    siteId: sf.id,
+    vendorId: ven["4915"].id,
+    glAccount: "1320 Inventory - purchased components",
+    spendType: "DIRECT",
+    costCenter: "2 SHOP",
+    justification: "Cut-resistant gloves for the machining cell.",
+    lines: [{ qty: 30, uom: "BX", partNo: "GLV-A4-L", description: "Cut level A4 gloves, large, box of 12", unitPrice: 96 }],
+  });
+  await reclassifyPo(u["Alex Rivera"], gloves.id, { spendType: "INDIRECT", isLegal: false, comment: "PPE for the shop floor, not material that goes into product. Use GL 6110." });
 
   console.log("Seeded demo data.");
 }

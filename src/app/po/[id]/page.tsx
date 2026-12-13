@@ -2,10 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { dOnly, dt, fmtData, STATUS_CLASS, usd } from "@/lib/format";
-import { canRequestChange, decisionFor, eligibleApprovers, relatedDirectPos, roleLabel } from "@/lib/po-service";
+import { canRequestChange, decisionFor, eligibleApprovers, needsClassificationCheck, relatedDirectPos, roleLabel } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
 import type { SplitCheck } from "@/lib/split";
-import { actAction, addAttachmentsAction, cancelAction, withdrawChangeAction } from "@/app/actions";
+import { actAction, addAttachmentsAction, cancelAction, reclassifyAction, withdrawChangeAction } from "@/app/actions";
 
 export default async function PoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { id } = await params;
@@ -14,7 +14,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
   const po = await prisma.purchaseOrder.findUnique({
     where: { id },
     include: {
-      site: true, vendor: true, glAccount: true, requester: true, doaVersion: true,
+      site: true, vendor: true, requester: true, doaVersion: true, classificationConfirmedBy: true,
       lines: { orderBy: { lineNo: "asc" } },
       steps: { orderBy: { seq: "asc" }, include: { actedBy: true, onBehalfOf: true } },
     },
@@ -25,7 +25,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
     orderBy: { uploadedAt: "asc" },
     select: { id: true, fileName: true, size: true, sha256: true, uploadedAt: true, uploadedBy: { select: { name: true } } },
   });
-  const [{ decision }, eligible, related, events] = await Promise.all([
+  const [{ step: openStep, decision }, eligible, related, events] = await Promise.all([
     decisionFor(me.id, po.id),
     eligibleApprovers(po.id),
     po.spendType === "DIRECT" ? relatedDirectPos(prisma, { siteId: po.siteId, vendorId: po.vendorId, projectCode: po.projectCode, excludeId: po.id }) : [],
@@ -36,6 +36,9 @@ export default async function PoPage({ params, searchParams }: { params: Promise
   const pendingChange = changes.find((c) => c.status === "PENDING");
   const mayChange = !pendingChange && (await canRequestChange(me.id, po));
   const revisions = [...new Set(po.steps.map((s) => s.revision))];
+  const typeName = (t: string, legal: boolean) => `${t === "DIRECT" ? "Direct material" : "Indirect"}${legal ? " (legal)" : ""}`;
+  const checkClass = needsClassificationCheck(po, openStep);
+  const requestedAs = typeName(po.requestedSpendType, po.requestedLegal);
 
   return (
     <>
@@ -75,8 +78,18 @@ export default async function PoPage({ params, searchParams }: { params: Promise
           <dl className="kv">
             <dt>Site</dt><dd>{po.site.code} {po.site.name}</dd>
             <dt>Vendor</dt><dd>{po.vendor.isNew ? "" : po.vendor.number} {po.vendor.name} {po.isIntercompany && <span className="tag blue">Intercompany</span>}</dd>
-            <dt>GL account</dt><dd>{po.glAccount.number} {po.glAccount.name}</dd>
-            <dt>Spend type</dt><dd>{po.spendType === "DIRECT" ? "Direct material" : "Indirect"} {po.isLegal && <span className="tag blue">Legal</span>}</dd>
+            <dt>GL account</dt><dd>{po.glAccount}</dd>
+            <dt>Spend type</dt>
+            <dd>
+              {po.spendType === "DIRECT" ? "Direct material" : "Indirect"} {po.isLegal && <span className="tag blue">Legal</span>}{" "}
+              {po.classificationChanged && <span className="tag amber">Reclassified</span>}
+              <div className="muted">
+                {po.classificationChanged && <>Requester chose {requestedAs}. </>}
+                {po.classificationConfirmedBy
+                  ? <>{po.classificationChanged ? "Changed" : "Confirmed"} by {po.classificationConfirmedBy.name} · {dt(po.classificationConfirmedAt)}</>
+                  : po.status === "PENDING" ? "Chosen by requester; waiting for the first approver to confirm." : "Not confirmed."}
+              </div>
+            </dd>
             <dt>Cost center</dt><dd>{po.costCenter}</dd>
             <dt>Project</dt><dd>{po.projectCode ?? "—"}</dd>
             <dt>Requester</dt><dd>{po.requester.name}</dd>
@@ -116,7 +129,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
                   <div className="muted">{s.reason}</div>
                   {s.actedBy && (
                     <div>
-                      {s.status === "APPROVED" ? "Approved" : "Rejected"} by {s.actedBy.name}
+                      {s.status === "APPROVED" ? "Approved" : s.status === "SKIPPED" ? "Set aside" : "Rejected"} by {s.actedBy.name}
                       {s.onBehalfOf && <> on behalf of {s.onBehalfOf.name} (delegation)</>} · {dt(s.actedAt)}
                       {s.comment && <div className="muted">“{s.comment}”</div>}
                     </div>
@@ -133,14 +146,41 @@ export default async function PoPage({ params, searchParams }: { params: Promise
           </div>
           ))}
           {decision.ok ? (
+            <>
+            {checkClass && (
+              <div className="note noprint" style={{ marginTop: 12 }}>
+                <strong>Check the classification.</strong> The requester chose <strong>{typeName(po.spendType, po.isLegal)}</strong>,
+                which decides which DOA applies. Approving confirms it. If it&apos;s wrong, change it below and the PO re-routes.
+              </div>
+            )}
             <form className="noprint" style={{ marginTop: 12 }}>
               <input type="hidden" name="poId" value={po.id} />
               <label>Comment (required to reject)<textarea name="comment" /></label>
               <div className="actions">
-                <button formAction={actAction.bind(null, "APPROVE")}>Approve{decision.onBehalfOfId ? " (as delegate)" : ""}</button>
+                <button formAction={actAction.bind(null, "APPROVE")}>
+                  {checkClass ? `Confirm ${po.spendType === "DIRECT" ? "direct" : "indirect"} and approve` : "Approve"}{decision.onBehalfOfId ? " (as delegate)" : ""}
+                </button>
                 <button formAction={actAction.bind(null, "REJECT")} className="danger">Reject</button>
               </div>
             </form>
+            {checkClass && (
+              <details className="noprint" style={{ marginTop: 12 }}>
+                <summary>Wrong classification? Change it</summary>
+                <form action={reclassifyAction} style={{ marginTop: 8 }}>
+                  <input type="hidden" name="poId" value={po.id} />
+                  <label>Type of purchase
+                    <select name="newSpendType" defaultValue={po.spendType === "DIRECT" ? "INDIRECT" : "DIRECT"}>
+                      <option value="DIRECT">Direct material</option>
+                      <option value="INDIRECT">Indirect</option>
+                    </select>
+                    <span className="check"><input type="checkbox" name="newIsLegal" defaultChecked={po.isLegal} /> Legal services (also needs FT Legal)</span>
+                  </label>
+                  <label>Why (required, kept in the audit trail)<textarea name="comment" required /></label>
+                  <button className="secondary">Change and re-route</button>
+                </form>
+              </details>
+            )}
+            </>
           ) : (
             (po.status === "PENDING" || pendingChange) && <p className="muted">You can't act on this step: {decision.reason}.</p>
           )}
