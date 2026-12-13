@@ -104,7 +104,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
         {kpis.map((k) => (
           <div className="card" key={k.label}>
             <div className="muted">{k.label}</div>
-            <div style={{ fontSize: 26, fontWeight: 700, color: "#1F4E78" }}>{k.value}</div>
+            <div className="kpi-value">{k.value}</div>
             <div className="muted">{k.sub}</div>
           </div>
         ))}
