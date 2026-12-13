@@ -67,6 +67,8 @@ export interface PoInput {
   splitReason?: string;
   /** When vendorId is "NEW": a vendor not yet set up. The PO is flagged as a new-vendor purchase. */
   newVendorName?: string;
+  /** "Buy again": the PO this requisition was copied from. */
+  copiedFromId?: string;
   lines: LineInput[];
 }
 
@@ -138,6 +140,9 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
     if (split && !splitReason) throw new SplitReasonRequired(split);
     if (!route.length) throw new Error("The DOA produced no approvers for this PO. Check the DOA settings for this site.");
 
+    const copiedFrom = input.copiedFromId
+      ? await tx.purchaseOrder.findUnique({ where: { id: input.copiedFromId }, select: { id: true, reqNumber: true, poNumber: true } })
+      : null;
     const [{ nextval }] = await tx.$queryRaw<{ nextval: bigint }[]>`SELECT nextval('req_seq')`;
     const reqNumber = `REQ-${site.code}-${String(nextval).padStart(5, "0")}`;
 
@@ -167,6 +172,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         status: "PENDING",
         doaVersionId: doa.id,
         newVendor: vendor.isNew,
+        copiedFromId: copiedFrom?.id ?? null,
         splitFlagged: !!split,
         splitDetail: split ? (split as object) : undefined,
         splitReason: split ? splitReason : null,
@@ -212,6 +218,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         doaVersion: doa.versionNo,
         route: route.map((s) => s.role),
         newVendor: vendor.isNew ? vendor.name : null,
+        copiedFrom: copiedFrom ? copiedFrom.poNumber ?? copiedFrom.reqNumber : null,
         possibleSplit: split ? { with: split.others.map((o) => o.reqNumber), combinedAmount: split.combinedAmount, reason: splitReason } : null,
       },
     });

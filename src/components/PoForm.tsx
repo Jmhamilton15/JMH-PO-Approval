@@ -9,19 +9,38 @@ interface Props {
   sites: { id: string; code: string; name: string }[];
   vendors: { id: string; label: string; isIntercompany: boolean }[];
   config: DoaConfig;
+  /** Values copied from an earlier PO ("Buy again"). */
+  initial?: Initial;
+}
+
+export interface Initial {
+  copiedFrom: { id: string; ref: string };
+  siteId: string;
+  vendorId: string;
+  spendType: "DIRECT" | "INDIRECT";
+  isLegal: boolean;
+  glAccount: string;
+  costCenter: string;
+  projectCode: string;
+  fobPoint: string;
+  freightTerms: string;
+  paymentTerms: string;
+  shipVia: string;
+  lastJustification: string;
+  lines: { qty: string; uom: string; partNo: string; description: string; unitPrice: string }[];
 }
 
 type Line = { qty: string; uom: string; partNo: string; description: string; unitPrice: string };
 const blank: Line = { qty: "1", uom: "EA", partNo: "", description: "", unitPrice: "" };
 const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
-export default function PoForm({ defaultSiteId, sites, vendors, config }: Props) {
+export default function PoForm({ defaultSiteId, sites, vendors, config, initial }: Props) {
   const [state, action, pending] = useActionState(submitPoAction, undefined);
-  const [siteId, setSiteId] = useState(defaultSiteId ?? "");
-  const [vendorId, setVendorId] = useState("");
-  const [spendType, setSpendType] = useState<"" | "DIRECT" | "INDIRECT">("");
-  const [isLegal, setIsLegal] = useState(false);
-  const [lines, setLines] = useState<Line[]>([{ ...blank }]);
+  const [siteId, setSiteId] = useState(initial?.siteId ?? defaultSiteId ?? "");
+  const [vendorId, setVendorId] = useState(initial?.vendorId ?? "");
+  const [spendType, setSpendType] = useState<"" | "DIRECT" | "INDIRECT">(initial?.spendType ?? "");
+  const [isLegal, setIsLegal] = useState(initial?.isLegal ?? false);
+  const [lines, setLines] = useState<Line[]>(initial?.lines.length ? initial.lines : [{ ...blank }]);
 
   const ext = (l: Line) => Math.round((Number(l.qty) || 0) * (Number(l.unitPrice) || 0) * 100) / 100;
   const total = lines.reduce((s, l) => s + ext(l), 0);
@@ -55,6 +74,7 @@ export default function PoForm({ defaultSiteId, sites, vendors, config }: Props)
     >
       {state?.error && <div className="error">{state.error}</div>}
       <input type="hidden" name="lines" value={JSON.stringify(lines)} />
+      {initial && <input type="hidden" name="copiedFromId" value={initial.copiedFrom.id} />}
       <div className="card">
         <h2>Header</h2>
         <div className="row">
@@ -87,19 +107,21 @@ export default function PoForm({ defaultSiteId, sites, vendors, config }: Props)
         </div>
         <p className="muted" style={{ marginTop: 0 }}>The type of purchase decides which DOA applies. The first approver confirms it or changes it.</p>
         <div className="row">
-          <label>GL account<input name="glAccount" required placeholder="As used at your site" /></label>
-          <label>Cost center<input name="costCenter" required /></label>
-          <label>Project code {spendType === "DIRECT" ? "(same vendor + project are combined for approval)" : "(optional)"}<input name="projectCode" /></label>
+          <label>GL account<input name="glAccount" required placeholder="As used at your site" defaultValue={initial?.glAccount} /></label>
+          <label>Cost center<input name="costCenter" required defaultValue={initial?.costCenter} /></label>
+          <label>Project code {spendType === "DIRECT" ? "(same vendor + project are combined for approval)" : "(optional)"}<input name="projectCode" defaultValue={initial?.projectCode} /></label>
           <label>Material required by<input type="date" name="neededBy" /></label>
         </div>
         <div className="row">
-          <label>F.O.B. point<input name="fobPoint" /></label>
-          <label>Freight terms<input name="freightTerms" /></label>
-          <label>Payment terms<input name="paymentTerms" /></label>
-          <label>Ship via<input name="shipVia" /></label>
+          <label>F.O.B. point<input name="fobPoint" defaultValue={initial?.fobPoint} /></label>
+          <label>Freight terms<input name="freightTerms" defaultValue={initial?.freightTerms} /></label>
+          <label>Payment terms<input name="paymentTerms" defaultValue={initial?.paymentTerms} /></label>
+          <label>Ship via<input name="shipVia" defaultValue={initial?.shipVia} /></label>
           <label>Quotation no. and date<input name="quoteRef" /></label>
         </div>
-        <label>Business justification<textarea name="justification" required /></label>
+        <label>Business justification
+          <textarea name="justification" required placeholder={initial ? `Last time: ${initial.lastJustification}` : undefined} />
+        </label>
       </div>
 
       <div className="card">
@@ -141,7 +163,7 @@ export default function PoForm({ defaultSiteId, sites, vendors, config }: Props)
             {route.map((s) => <li key={s.role}>{ROLE_LABELS[s.role]} <span className="muted">– {s.reason}</span></li>)}
           </ol>
         ) : (
-          <p className="muted">Choose a site and GL account to see who must approve.</p>
+          <p className="muted">Choose a site and the type of purchase to see who must approve.</p>
         )}
         <p className="muted">
           The final route is set when you submit, using the active DOA. For direct material, other open POs to the same

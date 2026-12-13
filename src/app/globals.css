@@ -233,3 +233,13 @@ ol.qa li { padding: 12px 0; border-bottom: 1px solid var(--line-2); } ol.qa li:l
 ol.qa .q { font-family: Georgia, serif; font-size: 15px; margin: 4px 0 8px; }
 ol.qa .a { margin-left: 14px; padding: 8px 12px; background: var(--bg); border-radius: 10px; }
 .wc.askcard { border-color: #F2D9A6; }
+
+/* ---------- Buy again ---------- */
+.recent { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.recentitem { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; text-decoration: none;
+  color: var(--ink); background: #fff; transition: border-color .15s, box-shadow .15s, transform .15s; font-size: 13px; }
+.recentitem:hover { border-color: var(--mid); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+.recentitem .ri-top, .recentitem .ri-bot { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.recentitem .ri-bot { color: var(--muted); font-size: 12px; } .recentitem .ri-bot b { color: var(--ink); font-size: 14px; }
+.recentitem .ri-go { color: var(--blue-d); font-weight: 700; display: inline-flex; gap: 6px; align-items: center; margin-top: 2px; }
+@media (max-width: 760px) { .recent { display: flex; overflow-x: auto; margin: 0 -14px; padding: 0 14px 6px; } .recentitem { min-width: 72%; } }

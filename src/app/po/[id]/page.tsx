@@ -36,6 +36,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
   const pendingChange = changes.find((c) => c.status === "PENDING");
   const mayChange = !pendingChange && (await canRequestChange(me.id, po));
   const revisions = [...new Set(po.steps.map((s) => s.revision))];
+  const copiedFrom = po.copiedFromId ? await prisma.purchaseOrder.findUnique({ where: { id: po.copiedFromId }, select: { id: true, reqNumber: true, poNumber: true } }) : null;
   const questions = await prisma.infoRequest.findMany({
     where: { poId: po.id }, orderBy: { askedAt: "asc" }, include: { askedBy: true, answeredBy: true, step: true },
   });
@@ -123,9 +124,11 @@ export default async function PoPage({ params, searchParams }: { params: Promise
             <dt>Terms</dt><dd>{[po.paymentTerms, po.freightTerms, po.fobPoint && `FOB ${po.fobPoint}`].filter(Boolean).join(" · ") || "—"}</dd>
             <dt>Quote</dt><dd>{po.quoteRef ?? "—"}</dd>
             <dt>DOA version</dt><dd>v{po.doaVersion.versionNo}</dd>
+            {copiedFrom && <><dt>Copied from</dt><dd><Link href={`/po/${copiedFrom.id}`}>{copiedFrom.poNumber ?? copiedFrom.reqNumber}</Link></dd></>}
           </dl>
           <p><strong>Justification:</strong> {po.justification}</p>
           <div className="actions noprint">
+            <Link className="btn" href={`/po/new?from=${po.id}`}>{po.status === "APPROVED" ? "Buy again" : "Copy to a new requisition"}</Link>
             <Link className="btn secondary" href={`/po/${po.id}/print`}>Printable PO</Link>
             {mayChange && <Link className="btn secondary" href={`/po/${po.id}/change`}>Change this PO</Link>}
             {pendingChange && pendingChange.requesterId === me.id && (

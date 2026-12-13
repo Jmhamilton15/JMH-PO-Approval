@@ -137,6 +137,8 @@ model PurchaseOrder {
   /// The vendor was new (not yet set up) when this PO was raised.
   newVendor                   Boolean        @default(false)
   infoRequests                InfoRequest[]
+  /// "Buy again": the earlier PO this one was copied from.
+  copiedFromId                String?
 }
 
 model PoLine {
