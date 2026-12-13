@@ -29,6 +29,10 @@ how the process would work. It runs on sample data with fictional people.
 - **Audit reports** (CSV, date filters): approval history, exceptions (splits, new vendors, change orders,
   rejections, delegate approvals), user access list, access changes, DOA change history, and the full hash-chained
   audit log. DOA Administrators record each quarterly access review, which saves a snapshot of all role holders.
+- **Email notifications** through Resend: approvers are emailed when a PO reaches them (delegates included),
+  requesters hear about approvals, rejections and change decisions, and the original final approver is told
+  about reductions. Daily reminders from 2 business days, escalation to the next approver and Site Controller at
+  5. Every email is kept in the Outbox page.
 - **Attachments** such as quotes and specs, added when the requisition is raised or while it is pending
   (by the requester or the approver it is waiting on). Up to 10 MB per file; PDF, image, Office, CSV, text and
   e-mail files only. Files are always downloaded, never shown inline.
@@ -85,6 +89,21 @@ Attachments are stored in the database, so they survive restarts on the free tie
 
 Free tier limits: the app sleeps after 15 minutes without traffic and takes about a minute to wake, and the
 free database expires 30 days after creation (upgrade it to keep the data).
+
+## Email notifications
+
+1. Sign up at resend.com with the address that should receive demo emails, then create an API key.
+2. In Render, open the po-approval service, go to **Environment**, and add:
+   - `RESEND_API_KEY`: the key from Resend
+   - `EMAIL_REDIRECT_TO`: your address (every demo email goes here, marked with who it was for)
+   - `CRON_SECRET`: any long random string
+3. For daily reminders, add two GitHub repository secrets (Settings > Secrets and variables > Actions):
+   `APP_URL` (your Render link) and `CRON_SECRET` (same value as in Render). The "Approval reminders"
+   workflow then runs every weekday at 8 AM New York time; you can also run it from the Actions tab.
+
+Without Resend, emails are still recorded in the Outbox. Resend's free plan sends only to your own address
+until a company domain is verified, which is why demo emails are redirected. Optional: `EMAIL_FROM`,
+`REMIND_AFTER_DAYS` (default 2), `ESCALATE_AFTER_DAYS` (default 5), `APP_URL` for links in emails.
 
 ## Demo walkthrough
 

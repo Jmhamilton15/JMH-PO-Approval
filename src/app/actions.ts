@@ -8,7 +8,12 @@ import { DoaConfig, SpendType } from "@/lib/doa";
 import { actOnPo, activeDoa, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
 import type { SplitCheck } from "@/lib/split";
 import { fromFormData } from "@/lib/attachments";
+import { dispatch, notifyLatest, runReminders } from "@/lib/notify";
 import { requireUser } from "@/lib/session";
+import { prisma } from "@/lib/db";
+
+/** Email problems never block an approval; they show in the outbox instead. */
+const notify = (poId: string) => notifyLatest(poId).catch((e) => console.error("notify failed", e));
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const s = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -41,6 +46,7 @@ export async function submitPoAction(_prev: { error?: string; split?: SplitCheck
       lines: lines.map((l) => ({ ...l, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })),
     }, await fromFormData(form));
     id = po.id;
+    await notify(po.id);
   } catch (e) {
     if (e instanceof SplitReasonRequired) return { error: e.message, split: e.detail };
     return { error: msg(e) };
@@ -54,6 +60,7 @@ export async function actAction(decision: "APPROVE" | "REJECT", form: FormData) 
   const action = decision === "REJECT" ? "REJECT" : "APPROVE";
   try {
     await actOnPo(user, id, action, s(form, "comment"));
+    await notify(id);
   } catch (e) {
     redirect(`/po/${id}?error=${encodeURIComponent(msg(e))}`);
   }
@@ -195,6 +202,7 @@ export async function requestChangeAction(_prev: { error?: string } | undefined,
       await fromFormData(form),
     );
     applied = co.status === "APPLIED";
+    await notify(id);
   } catch (e) {
     return { error: msg(e) };
   }
@@ -220,4 +228,19 @@ export async function attestAccessReviewAction(form: FormData) {
     redirect(`/reports?error=${encodeURIComponent(msg(e))}`);
   }
   redirect("/reports?ok=Access review recorded");
+}
+
+export async function runRemindersAction() {
+  const user = await requireUser();
+  if (!user.roles.some((r) => r.role === "DOA_ADMIN")) redirect("/outbox?error=Only a DOA Administrator can run reminders by hand");
+  const r = await runReminders();
+  redirect(`/outbox?ok=${encodeURIComponent(`Checked ${r.pendingSteps} waiting approvals: ${r.reminders} reminders, ${r.escalations} escalations`)}`);
+}
+
+export async function retryEmailsAction() {
+  const user = await requireUser();
+  if (!user.roles.some((r) => r.role === "DOA_ADMIN")) redirect("/outbox?error=Only a DOA Administrator can retry emails");
+  await prisma.notification.updateMany({ where: { sentAt: null, error: { not: null } }, data: { error: null } });
+  await dispatch();
+  redirect("/outbox?ok=Retried unsent emails");
 }

@@ -263,3 +263,21 @@ model AccessReview {
   snapshot    Json
   completedAt DateTime @default(now())
 }
+
+/// Email outbox. Every notification is recorded here whether or not an email service is configured.
+model Notification {
+  id        String    @id @default(cuid())
+  kind      String // APPROVAL_NEEDED | APPROVED | REJECTED | CHANGE_* | REDUCTION | REMINDER | ESCALATION
+  poId      String?
+  stepId    String?
+  toUserId  String?
+  toName    String
+  toEmail   String
+  subject   String
+  body      String
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+  error     String?
+
+  @@index([stepId, kind])
+}

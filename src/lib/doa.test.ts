@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { businessDaysBetween } from "./business-days";
 import { detectSplit } from "./split";
 import { isPureReduction, sameLines } from "./change";
 import { attachmentProblems } from "./attachments";
@@ -138,4 +139,12 @@ describe("split purchase detection", () => {
   it("ignores small repeat buys that stay in the same band", () =>
     expect(detectSplit(config, { ...input, amount: 3_000 }, [{ reqNumber: "A", total: 2_000 }])).toBeNull());
   it("no others, no flag", () => expect(detectSplit(config, input, [])).toBeNull());
+});
+
+describe("business days", () => {
+  it("skips weekends", () => {
+    // Friday 2026-12-11 12:00 to Tuesday 2026-12-15 13:00 = Mon + Tue
+    expect(businessDaysBetween(new Date("2026-12-11T12:00:00Z"), new Date("2026-12-15T13:00:00Z"))).toBe(2);
+  });
+  it("less than a day is zero", () => expect(businessDaysBetween(new Date("2026-12-14T09:00:00Z"), new Date("2026-12-14T17:00:00Z"))).toBe(0));
 });
