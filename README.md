@@ -33,6 +33,8 @@ how the process would work. It runs on sample data with fictional people.
   requesters hear about approvals, rejections and change decisions, and the original final approver is told
   about reductions. Daily reminders from 2 business days, escalation to the next approver and Site Controller at
   5. Every email is kept in the Outbox page.
+- **Insights dashboard**: open approvals and their value, aging against the reminder and escalation thresholds,
+  oldest waiting POs, median time to approve, rejection rate, approved spend by site, and each approver's response time.
 - **Attachments** such as quotes and specs, added when the requisition is raised or while it is pending
   (by the requester or the approver it is waiting on). Up to 10 MB per file; PDF, image, Office, CSV, text and
   e-mail files only. Files are always downloaded, never shown inline.

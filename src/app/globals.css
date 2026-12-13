@@ -4,7 +4,8 @@ body { margin:0; font-family: Arial, Helvetica, sans-serif; font-size:14px; colo
 a { color: var(--navy); }
 header.top { background: var(--navy); color:#fff; padding: 10px 24px; display:flex; align-items:center; gap:24px; flex-wrap:wrap; }
 header.top a { color:#fff; text-decoration:none; font-weight:600; }
-header.top nav { display:flex; gap:16px; flex:1; }
+header.top nav { display:flex; gap:6px 16px; flex:1; flex-wrap:wrap; }
+header.top nav a { white-space:nowrap; }
 header.top .brand { font-size:16px; font-weight:700; }
 .switcher { display:flex; align-items:center; gap:8px; font-size:12px; }
 .switcher select { max-width: 340px; }
