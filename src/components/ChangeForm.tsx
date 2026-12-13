@@ -45,17 +45,17 @@ export default function ChangeForm(props: {
       <input type="hidden" name="lines" value={JSON.stringify(lines)} />
       <div className="card">
         <h2>Revised lines</h2>
-        <table className="grid">
+        <table className="grid stack">
           <thead><tr><th>Qty</th><th>Unit</th><th>Part no.</th><th>Description</th><th className="num">Unit price</th><th className="num">Extended</th><th></th></tr></thead>
           <tbody>
             {lines.map((l, i) => (
               <tr key={i}>
-                <td style={{ width: 80 }}><input type="number" step="any" min="0" value={l.qty} onChange={(e) => setLine(i, "qty", e.target.value)} /></td>
-                <td style={{ width: 70 }}><input value={l.uom} onChange={(e) => setLine(i, "uom", e.target.value)} /></td>
-                <td style={{ width: 120 }}><input value={l.partNo} onChange={(e) => setLine(i, "partNo", e.target.value)} /></td>
-                <td><input value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} /></td>
-                <td style={{ width: 120 }}><input type="number" step="any" min="0" value={l.unitPrice} onChange={(e) => setLine(i, "unitPrice", e.target.value)} /></td>
-                <td className="num" style={{ width: 120 }}>{money(num(l).qty * num(l).unitPrice)}</td>
+                <td data-label="Qty" style={{ width: 80 }}><input type="number" step="any" min="0" value={l.qty} onChange={(e) => setLine(i, "qty", e.target.value)} /></td>
+                <td data-label="Unit" style={{ width: 70 }}><input value={l.uom} onChange={(e) => setLine(i, "uom", e.target.value)} /></td>
+                <td data-label="Part no." style={{ width: 120 }}><input value={l.partNo} onChange={(e) => setLine(i, "partNo", e.target.value)} /></td>
+                <td data-label="Description"><input value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} /></td>
+                <td data-label="Unit price" style={{ width: 120 }}><input type="number" step="any" min="0" value={l.unitPrice} onChange={(e) => setLine(i, "unitPrice", e.target.value)} /></td>
+                <td className="num" data-label="Extended" style={{ width: 120 }}>{money(num(l).qty * num(l).unitPrice)}</td>
                 <td style={{ width: 40 }}>{lines.length > 1 && <button type="button" className="secondary" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>×</button>}</td>
               </tr>
             ))}

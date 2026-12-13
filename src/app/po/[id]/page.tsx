@@ -155,16 +155,16 @@ export default async function PoPage({ params, searchParams }: { params: Promise
       </div>
       <div className="card">
         <h2>Lines</h2>
-        <table className="grid">
+        <table className="grid stack">
           <thead><tr><th>Line</th><th className="num">Qty</th><th>Unit</th><th>Part no.</th><th>Description</th><th className="num">Unit price</th><th className="num">Extended</th></tr></thead>
           <tbody>
             {po.lines.map((l) => (
               <tr key={l.id}>
-                <td>{l.lineNo}</td><td className="num">{Number(l.qty)}</td><td>{l.uom}</td><td>{l.partNo}</td><td>{l.description}</td>
-                <td className="num">{usd(l.unitPrice)}</td><td className="num">{usd(l.extended)}</td>
+                <td data-label="Line">{l.lineNo}</td><td className="num" data-label="Qty">{Number(l.qty)}</td><td data-label="Unit">{l.uom}</td><td data-label="Part no.">{l.partNo}</td><td data-label="Description">{l.description}</td>
+                <td className="num" data-label="Unit price">{usd(l.unitPrice)}</td><td className="num" data-label="Extended">{usd(l.extended)}</td>
               </tr>
             ))}
-            <tr className="total"><td colSpan={6}>Total commitment</td><td className="num">{usd(po.total)}</td></tr>
+            <tr className="total"><td colSpan={6} data-label="">Total commitment</td><td className="num" data-label="">{usd(po.total)}</td></tr>
           </tbody>
         </table>
       </div>

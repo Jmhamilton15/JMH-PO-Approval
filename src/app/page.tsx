@@ -15,7 +15,7 @@ const loadPos = () =>
 function PoTable({ rows, empty }: { rows: Row[]; empty: string }) {
   if (!rows.length) return <p className="muted">{empty}</p>;
   return (
-    <table className="grid">
+    <table className="grid stack">
       <thead>
         <tr>
           <th>Requisition</th><th>PO</th><th>Site</th><th>Vendor</th><th>Type</th><th>Requester</th>
@@ -27,16 +27,16 @@ function PoTable({ rows, empty }: { rows: Row[]; empty: string }) {
           const cur = p.steps.find((s) => s.status === "PENDING");
           return (
             <tr key={p.id}>
-              <td><Link href={`/po/${p.id}`}>{p.reqNumber}</Link></td>
-              <td>{p.poNumber ?? ""}</td>
-              <td>{p.site.code}</td>
-              <td>{p.vendor.name}</td>
-              <td>{p.spendType === "DIRECT" ? "Direct" : "Indirect"}{p.isIntercompany ? " (IC)" : ""}</td>
-              <td>{p.requester.name}</td>
-              <td className="num">{usd(p.total)}</td>
-              <td><span className={STATUS_CLASS[p.status]}>{p.status}</span>{p.splitFlagged && <> <span className="tag red">SPLIT?</span></>}{p.newVendor && <> <span className="tag red">NEW VENDOR</span></>}</td>
-              <td>{cur ? roleLabel(cur.role) : ""}</td>
-              <td>{dt(p.submittedAt)}</td>
+              <td data-label="Requisition"><Link href={`/po/${p.id}`}>{p.reqNumber}</Link></td>
+              <td data-label="PO">{p.poNumber ?? ""}</td>
+              <td data-label="Site">{p.site.code}</td>
+              <td data-label="Vendor">{p.vendor.name}</td>
+              <td data-label="Type">{p.spendType === "DIRECT" ? "Direct" : "Indirect"}{p.isIntercompany ? " (IC)" : ""}</td>
+              <td data-label="Requester">{p.requester.name}</td>
+              <td className="num" data-label="Total">{usd(p.total)}</td>
+              <td data-label="Status"><span className={STATUS_CLASS[p.status]}>{p.status}</span>{p.splitFlagged && <> <span className="tag red">SPLIT?</span></>}{p.newVendor && <> <span className="tag red">NEW VENDOR</span></>}</td>
+              <td data-label="Waiting on">{cur ? roleLabel(cur.role) : ""}</td>
+              <td data-label="Submitted">{dt(p.submittedAt)}</td>
             </tr>
           );
         })}

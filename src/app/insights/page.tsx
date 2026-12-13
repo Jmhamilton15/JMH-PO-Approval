@@ -100,7 +100,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
           <Link key={d} className={d === days ? "btn" : "btn secondary"} href={`/insights?days=${d}`}>Last {d} days</Link>
         ))}
       </div>
-      <div className="row">
+      <div className="row kpis">
         {kpis.map((k) => (
           <div className="card" key={k.label}>
             <div className="muted">{k.label}</div>
@@ -132,15 +132,15 @@ export default async function Insights({ searchParams }: { searchParams: Promise
       </div>
       <div className="card">
         <h2>Oldest open approvals</h2>
-        <table className="grid">
+        <table className="grid stack">
           <thead><tr><th>PO</th><th>Site</th><th>Vendor</th><th className="num">Amount</th><th>Waiting on</th><th className="num">Business days</th></tr></thead>
           <tbody>
             {open.slice(0, 15).map((o) => (
               <tr key={o.step.id}>
-                <td><Link href={`/po/${o.p.id}`}>{o.p.poNumber ?? o.p.reqNumber}</Link>{o.step.revision > 0 && ` rev ${o.step.revision}`}</td>
-                <td>{o.p.site.code}</td><td>{o.p.vendor.name}</td><td className="num">{usd(o.total)}</td>
-                <td>{ROLE_LABELS[o.step.role]}</td>
-                <td className="num">{o.waited >= ESCALATE_AFTER_DAYS ? <span className="tag red">{o.waited}</span> : o.waited >= REMIND_AFTER_DAYS ? <span className="tag amber">{o.waited}</span> : o.waited}</td>
+                <td data-label="PO"><Link href={`/po/${o.p.id}`}>{o.p.poNumber ?? o.p.reqNumber}</Link>{o.step.revision > 0 && ` rev ${o.step.revision}`}</td>
+                <td data-label="Site">{o.p.site.code}</td><td data-label="Vendor">{o.p.vendor.name}</td><td className="num" data-label="Amount">{usd(o.total)}</td>
+                <td data-label="Waiting on">{ROLE_LABELS[o.step.role]}</td>
+                <td className="num" data-label="Business days">{o.waited >= ESCALATE_AFTER_DAYS ? <span className="tag red">{o.waited}</span> : o.waited >= REMIND_AFTER_DAYS ? <span className="tag amber">{o.waited}</span> : o.waited}</td>
               </tr>
             ))}
             {!open.length && <tr><td colSpan={6} className="muted">Nothing is waiting.</td></tr>}
