@@ -3,7 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { createDelegation } from "../src/lib/admin-service";
 import { audit } from "../src/lib/audit";
 import { DoaConfig, FT_DOA_V5 } from "../src/lib/doa";
-import { actOnPo, reclassifyPo, requestChange, submitPo } from "../src/lib/po-service";
+import { actOnPo, reclassifyPo, requestChange, requestInfo, submitPo } from "../src/lib/po-service";
 
 const prisma = new PrismaClient();
 
@@ -159,8 +159,8 @@ async function main() {
     lines: [{ qty: 35, uom: "TON", description: "A36 plate 1/2 in", unitPrice: 2000 }],
   });
 
-  // 4. Legal spend: normal indirect chain plus FT Legal.
-  await submitPo(u["Blake Turner"], {
+  // 4. Legal spend: normal indirect chain plus FT Legal. The purchasing manager has sent it back with a question.
+  const legal = await submitPo(u["Blake Turner"], {
     siteId: sf.id,
     vendorId: ven["5003"].id,
     ...gl["6320"],
@@ -168,6 +168,7 @@ async function main() {
     justification: "Outside counsel review of a customer terms dispute.",
     lines: [{ qty: 1, uom: "LOT", description: "Legal review, fixed fee", unitPrice: 15000 }],
   });
+  await requestInfo(u["Chris Patel"], legal.id, "Is the $15,000 the fixed-fee quote from November or the revised one? Please attach whichever applies.");
 
   // 5. Intercompany: stops at the Plant GM regardless of amount.
   await submitPo(u["Dana Brooks"], {

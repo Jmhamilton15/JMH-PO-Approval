@@ -40,6 +40,8 @@ model User {
   attachments      Attachment[]
   changeOrders     ChangeOrder[]
   classified       PurchaseOrder[]  @relation("classifier")
+  infoAsked        InfoRequest[]    @relation("infoAsker")
+  infoAnswered     InfoRequest[]    @relation("infoAnswerer")
 }
 
 /// A user holds a DOA role. siteId null means the role covers every site (BU, FT, ITT level).
@@ -134,6 +136,7 @@ model PurchaseOrder {
   splitReason                 String?
   /// The vendor was new (not yet set up) when this PO was raised.
   newVendor                   Boolean        @default(false)
+  infoRequests                InfoRequest[]
 }
 
 model PoLine {
@@ -166,6 +169,7 @@ model ApprovalStep {
   po           PurchaseOrder @relation(fields: [poId], references: [id])
   actedBy      User?         @relation("actor", fields: [actedById], references: [id])
   onBehalfOf   User?         @relation("onBehalf", fields: [onBehalfOfId], references: [id])
+  infoRequests InfoRequest[]
 
   @@unique([poId, seq])
 }
@@ -286,4 +290,22 @@ model Notification {
   error     String?
 
   @@index([stepId, kind])
+}
+
+/// An approver's question to the requester. While it is open the approval pauses; the answer
+/// sends the PO back to the same step. Questions and answers are part of the audit trail.
+model InfoRequest {
+  id           String        @id @default(cuid())
+  poId         String
+  stepId       String
+  question     String
+  askedById    String
+  askedAt      DateTime      @default(now())
+  answer       String?
+  answeredById String?
+  answeredAt   DateTime?
+  po           PurchaseOrder @relation(fields: [poId], references: [id])
+  step         ApprovalStep  @relation(fields: [stepId], references: [id])
+  askedBy      User          @relation("infoAsker", fields: [askedById], references: [id])
+  answeredBy   User?         @relation("infoAnswerer", fields: [answeredById], references: [id])
 }

@@ -11,7 +11,8 @@ type Row = Awaited<ReturnType<typeof loadPos>>[number];
 const loadPos = () =>
   prisma.purchaseOrder.findMany({
     orderBy: { submittedAt: "desc" },
-    include: { vendor: true, site: true, requester: true, lines: { orderBy: { lineNo: "asc" }, take: 1 }, steps: { orderBy: { seq: "asc" } }, changeOrders: true },
+    include: { vendor: true, site: true, requester: true, lines: { orderBy: { lineNo: "asc" }, take: 1 }, steps: { orderBy: { seq: "asc" } }, changeOrders: true,
+      infoRequests: { where: { answeredAt: null, step: { status: "PENDING" } }, include: { askedBy: true, step: true } } },
   });
 
 /** Short role names so a full approval chain fits on a card. */
@@ -29,7 +30,8 @@ const greeting = () => {
   const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" }));
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 };
-const statusText = (p: Row) => (p.changeOrders.some((c) => c.status === "PENDING") ? "Change pending" : p.status[0] + p.status.slice(1).toLowerCase());
+const statusText = (p: Row) =>
+  p.infoRequests.length ? "Needs info" : p.changeOrders.some((c) => c.status === "PENDING") ? "Change pending" : p.status[0] + p.status.slice(1).toLowerCase();
 
 function Chain({ po }: { po: Row }) {
   const cur = po.steps.find((s) => s.status === "PENDING");
@@ -110,11 +112,11 @@ function PoTable({ rows }: { rows: Row[] }) {
               <td data-label="Type"><span className={`tag ${p.spendType === "DIRECT" ? "blue" : "gray"}`}>{p.spendType === "DIRECT" ? "Direct" : "Indirect"}</span></td>
               <td data-label="Requester"><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><span className="avatar" style={{ width: 26, height: 26, fontSize: 10 }}>{initials(p.requester.name)}</span>{p.requester.name}</span></td>
               <td data-label="Status">
-                <span className={st === "Change pending" ? "tag blue" : STATUS_CLASS[p.status]}>{st}</span>
+                <span className={st === "Change pending" ? "tag blue" : st === "Needs info" ? "tag amber" : STATUS_CLASS[p.status]}>{st}</span>
                 {p.splitFlagged && <> <span className="tag red">Split?</span></>}
                 {p.newVendor && <> <span className="tag red">New vendor</span></>}
               </td>
-              <td data-label="Waiting on">{cur ? roleLabel(cur.role) : <span className="muted">{dt(p.closedAt)}</span>}</td>
+              <td data-label="Waiting on">{p.infoRequests.length ? `${p.requester.name} (question)` : cur ? roleLabel(cur.role) : <span className="muted">{dt(p.closedAt)}</span>}</td>
               <td className="num" data-label="Total"><b>{usd(p.total)}</b></td>
             </tr>
           );
@@ -136,6 +138,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     if (decision.ok) waiting.push(p);
   }
   const pending = all.filter((p) => p.status === "PENDING");
+  const askMe = all.filter((p) => p.infoRequests.some((q) => {
+    const co = q.step.revision ? p.changeOrders.find((c) => c.revision === q.step.revision) : null;
+    return (co ? co.requesterId : p.requesterId) === me.id;
+  }));
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   const approved = all.filter((p) => p.status === "APPROVED");
   const approvedThisMonth = approved.filter((p) => p.closedAt && p.closedAt >= monthStart);
@@ -153,7 +159,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div>
           <h1>{greeting()}, {first}</h1>
           <p className="lede">
-            {waiting.length === 0 ? "Nothing is waiting on your signature." : waiting.length === 1 ? "One requisition is waiting on your signature." : `${waiting.length} requisitions are waiting on your signature.`}
+            {askMe.length ? `${askMe.length === 1 ? "An approver has a question" : `Approvers have ${askMe.length} questions`} for you. ` : ""}{waiting.length === 0 ? "Nothing is waiting on your signature." : waiting.length === 1 ? "One requisition is waiting on your signature." : `${waiting.length} requisitions are waiting on your signature.`}
           </p>
         </div>
         <Link className="btn" href="/po/new"><Icon name="plus" size={16} />New requisition</Link>
@@ -165,6 +171,25 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div className="kpi"><div className="ico green"><Icon name="check" size={20} /></div><b>{approvedThisMonth.length}</b><span>Approved this month</span></div>
         <div className="kpi"><div className="ico amber"><Icon name="clock" size={20} /></div><b>{!cycle.length ? "—" : avgDays >= 1 ? `${avgDays.toFixed(1)} days` : `${Math.max(1, Math.round(avgDays * 24))} hr${Math.round(avgDays * 24) > 1 ? "s" : ""}`}</b><span>Average approval time</span></div>
       </div>
+
+      {askMe.length > 0 && (
+        <>
+          <div className="sechead"><h2>Questions for you</h2><span className="muted">Approval is paused until you answer</span></div>
+          <div className="wcards">
+            {askMe.map((p) => {
+              const q = p.infoRequests[0];
+              return (
+                <div className="wc askcard" key={p.id}>
+                  <div className="r1"><Link className="req" href={`/po/${p.id}`}>{p.poNumber ?? p.reqNumber}</Link><span className="tag amber">Needs your answer</span></div>
+                  <div><div className="v">{p.vendor.name} · {usd(p.total)}</div><div className="what">{q.askedBy.name} asked {since(q.askedAt)} ago:</div></div>
+                  <blockquote style={{ margin: 0 }}>{q.question}</blockquote>
+                  <div className="acts"><Link className="btn" href={`/po/${p.id}`}>Answer</Link></div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
 
       <div className="sechead" id="waiting"><h2>Waiting on your approval</h2>{waiting.length > 0 && <span className="muted">{waiting.length} to review</span>}</div>
       {waiting.length ? (

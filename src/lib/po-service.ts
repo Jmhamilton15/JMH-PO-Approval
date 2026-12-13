@@ -235,6 +235,8 @@ export async function decisionFor(userId: string, poId: string, tx: Tx | typeof 
   const co = step.revision > 0 ? await tx.changeOrder.findFirst({ where: { poId, revision: step.revision } }) : null;
   if (co && co.requesterId === userId)
     return { step, decision: { ok: false as const, reason: "You raised this change order, so you cannot approve it" } };
+  if (await tx.infoRequest.findFirst({ where: { stepId: step.id, answeredAt: null } }))
+    return { step, decision: { ok: false as const, reason: "It is waiting for the requester to answer a question" } };
   const [assignments, delegations] = await Promise.all([
     tx.roleAssignment.findMany({ where: { role: step.role } }),
     tx.delegation.findMany({ where: { delegateId: userId, revokedAt: null } }),
@@ -389,6 +391,56 @@ export async function reclassifyPo(actor: Actor, poId: string, input: { spendTyp
         from: { spendType: po.spendType, legal: po.isLegal }, to: { spendType, legal: input.isLegal },
         routingAmount, aggregatedWith: related.map((r) => r.reqNumber), doaVersion: doa.versionNo, route: route.map((x) => x.role),
       },
+    });
+  });
+}
+
+/** The open question on a PO's current step, if any. */
+export async function openInfoRequest(poId: string, tx: Tx | typeof prisma = prisma) {
+  return tx.infoRequest.findFirst({ where: { poId, answeredAt: null, step: { status: "PENDING" } }, include: { askedBy: true, step: true } });
+}
+
+/** Who answers a question: the requester, or for a change order the person who raised the change. */
+async function answererId(tx: Tx | typeof prisma, po: { id: string; requesterId: string }, revision: number) {
+  if (!revision) return po.requesterId;
+  const co = await tx.changeOrder.findFirst({ where: { poId: po.id, revision } });
+  return co?.requesterId ?? po.requesterId;
+}
+
+/**
+ * The current approver sends the PO back with a question instead of rejecting it. The approval
+ * pauses (and reminders stop) until the requester answers; then the same step picks it up again.
+ */
+export async function requestInfo(actor: Actor, poId: string, question: string) {
+  if (!question.trim()) throw new Error("Write the question for the requester");
+  return prisma.$transaction(async (tx) => {
+    const { step, decision } = await decisionFor(actor.id, poId, tx);
+    if (!step || !decision.ok) throw new Error(decision.ok ? "Nothing is waiting for approval" : decision.reason);
+    const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId } });
+    const ir = await tx.infoRequest.create({ data: { poId, stepId: step.id, question: question.trim(), askedById: actor.id } });
+    const onBehalf = decision.onBehalfOfId ? (await tx.user.findUnique({ where: { id: decision.onBehalfOfId } }))?.name ?? null : null;
+    await audit(tx, {
+      actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: poId, action: "INFO_REQUESTED",
+      data: { reqNumber: po.reqNumber, poNumber: po.poNumber, revision: step.revision, step: step.seq, role: step.role, onBehalfOf: onBehalf, question: question.trim(), requestId: ir.id },
+    });
+    return ir;
+  });
+}
+
+export async function answerInfo(actor: Actor, poId: string, answer: string, files: UploadFile[] = []) {
+  if (!answer.trim()) throw new Error("Write your answer");
+  const errs = attachmentProblems(files);
+  if (errs.length) throw new Error(errs.join(". "));
+  return prisma.$transaction(async (tx) => {
+    const ir = await openInfoRequest(poId, tx);
+    if (!ir) throw new Error("There is no open question on this PO");
+    const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId } });
+    if ((await answererId(tx, po, ir.step.revision)) !== actor.id) throw new Error("Only the requester can answer this question");
+    await tx.infoRequest.update({ where: { id: ir.id }, data: { answer: answer.trim(), answeredById: actor.id, answeredAt: new Date() } });
+    await storeAttachments(tx, actor, po.id, po.reqNumber, files);
+    await audit(tx, {
+      actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: poId, action: "INFO_PROVIDED",
+      data: { reqNumber: po.reqNumber, poNumber: po.poNumber, step: ir.step.seq, role: ir.step.role, question: ir.question, askedBy: ir.askedBy.name, answer: answer.trim(), files: files.map((f) => f.name) },
     });
   });
 }
