@@ -15,6 +15,8 @@ export const STATUS_CLASS: Record<string, string> = {
   SKIPPED: "tag gray",
   ACTIVE: "tag green",
   SUPERSEDED: "tag gray",
+  APPLIED: "tag green",
+  WITHDRAWN: "tag gray",
 };
 
 /** Audit event detail as readable "key: value" pairs. */

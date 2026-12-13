@@ -3,7 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { createDelegation } from "../src/lib/admin-service";
 import { audit } from "../src/lib/audit";
 import { DoaConfig, FT_DOA_V5 } from "../src/lib/doa";
-import { actOnPo, submitPo } from "../src/lib/po-service";
+import { actOnPo, requestChange, submitPo } from "../src/lib/po-service";
 
 const prisma = new PrismaClient();
 
@@ -197,6 +197,14 @@ async function main() {
   await actOnPo(u["Chris Patel"], repair.id, "APPROVE", "");
   await actOnPo(u["Jordan Lee"], repair.id, "APPROVE", "Budgeted in 2026 maintenance plan");
   await actOnPo(u["Blake Turner"], repair.id, "APPROVE", "Approved under delegation from Sam Ortiz");
+  // 6b. Change order on the approved repair PO: the price went up, so it re-routes at the new total.
+  await requestChange(u["Pat Morgan"], repair.id, {
+    reason: "Vendor found worn ram seals; added seal kit per revised quote",
+    lines: [
+      { qty: 1, uom: "KIT", partNo: "HP-RBK-22", description: "Hydraulic press rebuild kit", unitPrice: 12450 },
+      { qty: 1, uom: "KIT", partNo: "HP-RSK-22", description: "Ram seal kit", unitPrice: 2500 },
+    ],
+  });
 
   // 7. Rejected.
   const rejected = await submitPo(u["Pat Morgan"], {

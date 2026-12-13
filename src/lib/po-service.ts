@@ -4,6 +4,7 @@ import { prisma, Tx } from "./db";
 import { computeRoute, DoaConfig, ROLE_LABELS, SpendType, toCents } from "./doa";
 import { canAct } from "./sod";
 import { attachmentProblems, storeAttachments, UploadFile } from "./attachments";
+import { isPureReduction, linesTotal, sameLines, SimpleLine } from "./change";
 
 type Actor = { id: string; name: string };
 
@@ -190,13 +191,17 @@ async function loadPoForAction(tx: Tx, poId: string) {
 export async function decisionFor(userId: string, poId: string, tx: Tx | typeof prisma = prisma) {
   const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { steps: { orderBy: { seq: "asc" } } } });
   const step = po.steps.find((s) => s.status === "PENDING");
-  if (!step || po.status !== "PENDING") return { step: null, decision: { ok: false as const, reason: "Nothing is waiting for approval" } };
+  if (!step) return { step: null, decision: { ok: false as const, reason: "Nothing is waiting for approval" } };
+  // For a change order, the person who raised the change is blocked as well as the original requester.
+  const co = step.revision > 0 ? await tx.changeOrder.findFirst({ where: { poId, revision: step.revision } }) : null;
+  if (co && co.requesterId === userId)
+    return { step, decision: { ok: false as const, reason: "You raised this change order, so you cannot approve it" } };
   const [assignments, delegations] = await Promise.all([
     tx.roleAssignment.findMany({ where: { role: step.role } }),
     tx.delegation.findMany({ where: { delegateId: userId, revokedAt: null } }),
   ]);
   const priorSignerIds = po.steps
-    .filter((s) => s.status === "APPROVED")
+    .filter((s) => s.status === "APPROVED" && s.revision === step.revision)
     .flatMap((s) => [s.actedById, s.onBehalfOfId])
     .filter((x): x is string => !!x);
   const decision = canAct(
@@ -229,6 +234,10 @@ export async function actOnPo(actor: Actor, poId: string, action: "APPROVE" | "R
     if (updated.count !== 1) throw new Error("This step was already acted on. Refresh the page.");
 
     const po = await loadPoForAction(tx, poId);
+    if (step.revision > 0) {
+      await finishChangeStep(tx, actor, po, step, action, decision.onBehalfOfId, comment);
+      return;
+    }
     let poNumber: string | null = null;
     if (action === "REJECT") {
       await tx.approvalStep.updateMany({ where: { poId, status: "WAITING" }, data: { status: "SKIPPED" } });
@@ -278,20 +287,22 @@ export async function eligibleApprovers(poId: string) {
   const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { steps: true } });
   const step = po.steps.find((s) => s.status === "PENDING");
   if (!step) return [];
+  const co = step.revision > 0 ? await prisma.changeOrder.findFirst({ where: { poId, revision: step.revision } }) : null;
+  const blocked = [po.requesterId, co?.requesterId].filter(Boolean);
   const holders = await prisma.roleAssignment.findMany({
     where: { role: step.role, OR: [{ siteId: null }, { siteId: po.siteId }] },
     include: { user: true },
   });
   const out: { name: string; via?: string }[] = [];
-  const signed = po.steps.flatMap((s) => (s.status === "APPROVED" ? [s.actedById, s.onBehalfOfId] : []));
+  const signed = po.steps.flatMap((s) => (s.status === "APPROVED" && s.revision === step.revision ? [s.actedById, s.onBehalfOfId] : []));
   for (const h of holders) {
-    if (h.userId === po.requesterId || signed.includes(h.userId)) continue;
+    if (blocked.includes(h.userId) || signed.includes(h.userId)) continue;
     out.push({ name: h.user.name });
     const dels = await prisma.delegation.findMany({
       where: { delegatorId: h.userId, revokedAt: null, startsOn: { lte: new Date() }, endsOn: { gte: new Date(new Date().toISOString().slice(0, 10)) } },
       include: { delegate: true },
     });
-    for (const d of dels) if (d.delegateId !== po.requesterId) out.push({ name: d.delegate.name, via: h.user.name });
+    for (const d of dels) if (!blocked.includes(d.delegateId)) out.push({ name: d.delegate.name, via: h.user.name });
   }
   return out;
 }
@@ -304,12 +315,157 @@ export async function addAttachments(actor: Actor, poId: string, files: UploadFi
   const errs = attachmentProblems(files);
   if (errs.length) throw new Error(errs.join(". "));
   return prisma.$transaction(async (tx) => {
-    const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId } });
-    if (po.status !== "PENDING") throw new Error("Files can only be added while the PO is pending");
-    if (po.requesterId !== actor.id) {
+    const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { steps: { where: { status: "PENDING" } } } });
+    if (!po.steps.length) throw new Error("Files can only be added while the PO or a change to it is pending approval");
+    const co = po.steps[0].revision > 0 ? await tx.changeOrder.findFirst({ where: { poId, revision: po.steps[0].revision } }) : null;
+    if (po.requesterId !== actor.id && co?.requesterId !== actor.id) {
       const { decision } = await decisionFor(actor.id, poId, tx);
       if (!decision.ok) throw new Error("Only the requester or the current approver can add files");
     }
     await storeAttachments(tx, actor, po.id, po.reqNumber, files);
+  });
+}
+
+type PoForChange = Awaited<ReturnType<typeof loadPoForAction>>;
+
+const toSimple = (l: { qty: unknown; uom: string; partNo: string | null; description: string; unitPrice: unknown }): SimpleLine => ({
+  qty: Number(l.qty), uom: l.uom, partNo: l.partNo, description: l.description, unitPrice: Number(l.unitPrice),
+});
+
+async function applyChange(tx: Tx, po: { id: string }, revision: number, lines: SimpleLine[], newTotal: number, routingAmount: number) {
+  await tx.poLine.deleteMany({ where: { poId: po.id } });
+  await tx.poLine.createMany({
+    data: lines.map((l, i) => ({
+      poId: po.id,
+      lineNo: (i + 1) * 10,
+      qty: new Prisma.Decimal(l.qty),
+      uom: l.uom,
+      partNo: l.partNo || null,
+      description: l.description,
+      unitPrice: new Prisma.Decimal(l.unitPrice),
+      extended: new Prisma.Decimal(lineExtended({ ...l, partNo: l.partNo ?? undefined }).toFixed(2)),
+    })),
+  });
+  await tx.purchaseOrder.update({
+    where: { id: po.id },
+    data: { revision, total: new Prisma.Decimal(newTotal.toFixed(2)), routingAmount: new Prisma.Decimal(routingAmount.toFixed(2)) },
+  });
+}
+
+async function finishChangeStep(
+  tx: Tx, actor: Actor, po: PoForChange, step: { id: string; seq: number; role: string; revision: number },
+  action: "APPROVE" | "REJECT", onBehalfOfId: string | null, comment: string,
+) {
+  const co = await tx.changeOrder.findFirstOrThrow({ where: { poId: po.id, revision: step.revision } });
+  const onBehalf = onBehalfOfId ? (await tx.user.findUnique({ where: { id: onBehalfOfId } }))?.name ?? null : null;
+  await audit(tx, {
+    actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: po.id,
+    action: action === "APPROVE" ? "CHANGE_STEP_APPROVED" : "CHANGE_STEP_REJECTED",
+    data: { poNumber: po.poNumber, revision: co.revision, step: step.seq, role: step.role, onBehalfOf: onBehalf, comment: comment.trim() || null },
+  });
+  if (action === "REJECT") {
+    await tx.approvalStep.updateMany({ where: { poId: po.id, revision: co.revision, status: "WAITING" }, data: { status: "SKIPPED" } });
+    await tx.changeOrder.update({ where: { id: co.id }, data: { status: "REJECTED", closedAt: new Date() } });
+    return;
+  }
+  const next = po.steps.find((s) => s.status === "WAITING" && s.revision === co.revision);
+  if (next) {
+    await tx.approvalStep.update({ where: { id: next.id }, data: { status: "PENDING" } });
+    return;
+  }
+  await applyChange(tx, po, co.revision, co.proposedLines as unknown as SimpleLine[], Number(co.newTotal), Number(co.routingAmount));
+  await tx.changeOrder.update({ where: { id: co.id }, data: { status: "APPROVED", closedAt: new Date() } });
+  await audit(tx, {
+    actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: po.id, action: "CHANGE_APPROVED",
+    data: { poNumber: po.poNumber, revision: co.revision, oldTotal: Number(co.oldTotal), newTotal: Number(co.newTotal) },
+  });
+}
+
+export async function canRequestChange(userId: string, po: { requesterId: string; siteId: string; status: string }) {
+  if (po.status !== "APPROVED") return false;
+  if (po.requesterId === userId) return true;
+  return !!(await prisma.roleAssignment.findFirst({ where: { userId, role: "BUYER", siteId: po.siteId } }));
+}
+
+/**
+ * Change an approved PO. A pure reduction applies at once. Anything else re-routes through the DOA
+ * at the new total (plus related project POs for direct material), and the PO keeps its current
+ * approved terms until the change is approved.
+ */
+export async function requestChange(actor: Actor, poId: string, input: { reason: string; lines: LineInput[] }, files: UploadFile[] = []) {
+  if (!input.reason.trim()) throw new Error("Give a reason for the change");
+  const errs = [
+    ...validatePoInput({ siteId: "x", vendorId: "x", glAccountId: "x", costCenter: "x", justification: "x", lines: input.lines }),
+    ...attachmentProblems(files),
+  ];
+  if (errs.length) throw new Error(errs.join(". "));
+
+  return prisma.$transaction(async (tx) => {
+    const po = await tx.purchaseOrder.findUniqueOrThrow({
+      where: { id: poId },
+      include: { site: true, vendor: true, glAccount: true, lines: { orderBy: { lineNo: "asc" } }, steps: true },
+    });
+    if (!(await canRequestChange(actor.id, po))) throw new Error("Only the requester or a site buyer can change an approved PO");
+    if (await tx.changeOrder.findFirst({ where: { poId, status: "PENDING" } })) throw new Error("A change to this PO is already waiting for approval");
+
+    const before = po.lines.map(toSimple);
+    const after: SimpleLine[] = input.lines.map((l) => ({ qty: l.qty, uom: l.uom.trim(), partNo: l.partNo?.trim() || null, description: l.description.trim(), unitPrice: l.unitPrice }));
+    if (sameLines(before, after)) throw new Error("Nothing changed");
+
+    const oldTotal = Number(po.total);
+    const newTotal = linesTotal(after);
+    const revision = po.revision + 1;
+    const doa = await activeDoa(tx);
+    const related = po.spendType === "DIRECT" ? await relatedDirectPos(tx, { siteId: po.siteId, vendorId: po.vendorId, projectCode: po.projectCode, excludeId: po.id }) : [];
+    const routingAmount = toCents(newTotal + related.reduce((s, r) => s + Number(r.total), 0)) / 100;
+    const reduction = isPureReduction(before, after);
+
+    const co = await tx.changeOrder.create({
+      data: {
+        poId, revision, reason: input.reason.trim(), status: reduction ? "APPLIED" : "PENDING",
+        oldTotal: new Prisma.Decimal(oldTotal.toFixed(2)), newTotal: new Prisma.Decimal(newTotal.toFixed(2)),
+        routingAmount: new Prisma.Decimal(routingAmount.toFixed(2)),
+        previousLines: before as object[], proposedLines: after as object[],
+        requesterId: actor.id, doaVersionId: doa.id, closedAt: reduction ? new Date() : null,
+      },
+    });
+
+    let route: string[] = [];
+    if (reduction) {
+      await applyChange(tx, po, revision, after, newTotal, routingAmount);
+    } else {
+      const steps = computeRoute(doa.config, {
+        spendType: po.spendType as SpendType, amount: routingAmount, siteCode: po.site.code,
+        isIntercompany: po.isIntercompany, isLegal: po.isLegal,
+      });
+      const start = Math.max(0, ...po.steps.map((s) => s.seq));
+      await tx.approvalStep.createMany({
+        data: steps.map((s, i) => ({
+          poId, seq: start + i + 1, revision, role: s.role,
+          limit: s.limit === null ? null : new Prisma.Decimal(s.limit),
+          reason: `Change order: ${s.reason.charAt(0).toLowerCase()}${s.reason.slice(1)}`,
+          status: i === 0 ? "PENDING" : "WAITING",
+        })),
+      });
+      route = steps.map((s) => s.role);
+    }
+    await audit(tx, {
+      actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: poId,
+      action: reduction ? "CHANGE_APPLIED_REDUCTION" : "CHANGE_REQUESTED",
+      data: { poNumber: po.poNumber, revision, reason: input.reason.trim(), oldTotal, newTotal, routingAmount, doaVersion: doa.versionNo, route },
+    });
+    await storeAttachments(tx, actor, po.id, po.reqNumber, files);
+    return co;
+  });
+}
+
+export async function withdrawChange(actor: Actor, poId: string) {
+  return prisma.$transaction(async (tx) => {
+    const co = await tx.changeOrder.findFirst({ where: { poId, status: "PENDING" } });
+    if (!co) throw new Error("No change is pending");
+    if (co.requesterId !== actor.id) throw new Error("Only the person who raised the change can withdraw it");
+    await tx.approvalStep.updateMany({ where: { poId, revision: co.revision, status: { in: ["PENDING", "WAITING"] } }, data: { status: "SKIPPED" } });
+    await tx.changeOrder.update({ where: { id: co.id }, data: { status: "WITHDRAWN", closedAt: new Date() } });
+    await audit(tx, { actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: poId, action: "CHANGE_WITHDRAWN", data: { revision: co.revision } });
   });
 }

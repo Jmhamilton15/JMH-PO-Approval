@@ -36,6 +36,7 @@ model User {
   roleProposed     RoleChange[]     @relation("rcProposer")
   roleReviewed     RoleChange[]     @relation("rcReviewer")
   attachments      Attachment[]
+  changeOrders     ChangeOrder[]
 }
 
 /// A user holds a DOA role. siteId null means the role covers every site (BU, FT, ITT level).
@@ -118,6 +119,8 @@ model PurchaseOrder {
   lines          PoLine[]
   steps          ApprovalStep[]
   attachments    Attachment[]
+  revision       Int            @default(0)
+  changeOrders   ChangeOrder[]
 }
 
 model PoLine {
@@ -145,6 +148,8 @@ model ApprovalStep {
   onBehalfOfId String?
   actedAt      DateTime?
   comment      String?
+  /// 0 = original approval; n = approval of change order revision n.
+  revision     Int           @default(0)
   po           PurchaseOrder @relation(fields: [poId], references: [id])
   actedBy      User?         @relation("actor", fields: [actedById], references: [id])
   onBehalfOf   User?         @relation("onBehalf", fields: [onBehalfOfId], references: [id])
@@ -215,4 +220,27 @@ model Attachment {
   uploadedAt   DateTime      @default(now())
   po           PurchaseOrder @relation(fields: [poId], references: [id])
   uploadedBy   User          @relation(fields: [uploadedById], references: [id])
+}
+
+/// A change to an approved PO. Increases and item changes re-route at the new total; pure reductions
+/// apply immediately. Previous and proposed lines are kept as snapshots for the audit record.
+model ChangeOrder {
+  id            String        @id @default(cuid())
+  poId          String
+  revision      Int
+  reason        String
+  status        String // PENDING | APPROVED | REJECTED | WITHDRAWN | APPLIED
+  oldTotal      Decimal       @db.Decimal(14, 2)
+  newTotal      Decimal       @db.Decimal(14, 2)
+  routingAmount Decimal       @db.Decimal(14, 2)
+  previousLines Json
+  proposedLines Json
+  requesterId   String
+  doaVersionId  String
+  submittedAt   DateTime      @default(now())
+  closedAt      DateTime?
+  po            PurchaseOrder @relation(fields: [poId], references: [id])
+  requester     User          @relation(fields: [requesterId], references: [id])
+
+  @@unique([poId, revision])
 }

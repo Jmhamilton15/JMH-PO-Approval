@@ -50,7 +50,7 @@ export default async function Dashboard() {
   const all = await loadPos();
   const mine = all.filter((p) => p.requesterId === me.id);
   const waiting: Row[] = [];
-  for (const p of all.filter((p) => p.status === "PENDING")) {
+  for (const p of all.filter((p) => p.steps.some((s) => s.status === "PENDING"))) {
     const { decision } = await decisionFor(me.id, p.id);
     if (decision.ok) waiting.push(p);
   }

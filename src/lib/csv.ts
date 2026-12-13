@@ -9,7 +9,7 @@ const esc = (v: unknown) => {
 };
 
 const HEADER = [
-  "po_number", "req_number", "status", "site", "vendor_number", "vendor_name", "gl_account", "spend_type",
+  "po_number", "revision", "req_number", "status", "site", "vendor_number", "vendor_name", "gl_account", "spend_type",
   "cost_center", "project_code", "payment_terms", "freight_terms", "fob_point", "ship_via", "quote_ref",
   "needed_by", "line_no", "qty", "uom", "part_no", "description", "unit_price", "extended", "po_total",
   "requester", "final_approver", "approved_at", "doa_version",
@@ -32,7 +32,7 @@ export async function posToCsv(where: { id?: string; status?: string }) {
     for (const l of p.lines) {
       rows.push(
         [
-          p.poNumber, p.reqNumber, p.status, p.site.code, p.vendor.number, p.vendor.name, p.glAccount.number, p.spendType,
+          p.poNumber, p.revision, p.reqNumber, p.status, p.site.code, p.vendor.number, p.vendor.name, p.glAccount.number, p.spendType,
           p.costCenter, p.projectCode, p.paymentTerms, p.freightTerms, p.fobPoint, p.shipVia, p.quoteRef,
           p.neededBy?.toISOString().slice(0, 10), l.lineNo, l.qty, l.uom, l.partNo, l.description, l.unitPrice, l.extended, p.total,
           p.requester.name, last ? `${last.actedBy?.name} (${roleLabel(last.role)})` : "", p.closedAt?.toISOString(), p.doaVersion.versionNo,

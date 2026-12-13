@@ -17,6 +17,10 @@ how the process would work. It runs on sample data with fictional people.
   can only be lower than the FT limit.
 - **Delegation** with named delegate, date range and reason, replacing the letter or e-mail the DOA requires.
   Approvals made by a delegate are recorded as "X on behalf of Y".
+- **Change orders** on approved POs, by the requester or a site buyer. A change that only lowers quantities or
+  removes lines at approved prices applies immediately and is logged. Anything else (increase, price change, new
+  or swapped item) re-routes through the DOA at the new total, and the PO keeps its approved terms until then.
+  The PO number gains a revision (rev 1, rev 2...), and before and after lines are kept for every change.
 - **Attachments** such as quotes and specs, added when the requisition is raised or while it is pending
   (by the requester or the approver it is waiting on). Up to 10 MB per file; PDF, image, Office, CSV, text and
   e-mail files only. Files are always downloaded, never shown inline.
@@ -34,6 +38,7 @@ how the process would work. It runs on sample data with fictional people.
 | Audit trail | Every action is logged. The database rejects UPDATE, DELETE and TRUNCATE on the log, and each event is SHA-256 hash-chained to the previous one. The Audit trail page verifies the chain. |
 | DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
 | Access changes | Granting or removing an approval role is requested by one DOA Administrator and applied only after a different one approves. Neither can be the person whose access changes. Full history kept. |
+| Change control on POs | Increases re-route at the full new total, so a PO can't be approved low and raised later. The person who raised a change can't approve it. |
 | Supporting evidence | Attachments cannot be changed or deleted (database trigger), and each file's SHA-256 fingerprint is in the audit log. |
 | Delegation evidence | Delegations are recorded with dates and reason, and can be revoked. |
 
@@ -43,7 +48,7 @@ how the process would work. It runs on sample data with fictional people.
 - IT general controls: an IT owner, access reviews, change management on the code, backups, environment separation.
 - ERP integration (or confirmation that SAP ONE workflow covers the site), vendor and GL master data from the ERP.
 - Attachments in object storage (e.g. S3 or Azure Blob) instead of the database, with virus scanning.
-- E-mail notifications and reminders, and PO change orders (re-approval on increase).
+- E-mail notifications and reminders (re-approval on increase).
 - Admin screens for vendors and GL accounts (seeded data only today), and a periodic access review report.
 
 ## Run it locally

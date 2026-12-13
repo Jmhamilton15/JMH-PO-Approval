@@ -36,7 +36,7 @@ export default async function PrintPo({ params }: { params: Promise<{ id: string
               <div style={{ fontSize: 10, fontWeight: 700 }}>VENDOR</div>
               {po.vendor.name}<br />Vendor #: {po.vendor.number}
             </td>
-            <td style={head}>P.O. NO.</td><td style={cell}>{po.poNumber ?? "(assigned on approval)"}</td>
+            <td style={head}>P.O. NO.</td><td style={cell}>{po.poNumber ? `${po.poNumber}${po.revision ? ` rev ${po.revision}` : ""}` : "(assigned on approval)"}</td>
           </tr>
           <tr><td style={head}>REQUISITION NO.</td><td style={cell}>{po.reqNumber}</td></tr>
           <tr><td style={head}>DATE</td><td style={cell}>{dOnly(po.submittedAt)}</td></tr>
@@ -94,9 +94,9 @@ export default async function PrintPo({ params }: { params: Promise<{ id: string
           <div style={{ fontSize: 10, fontWeight: 700 }}>APPROVED BY (electronic, per DOA v{po.doaVersion.versionNo})</div>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <tbody>
-              {po.steps.map((s) => (
+              {po.steps.filter((s) => s.status !== "SKIPPED" && !(s.revision > 0 && s.status !== "APPROVED")).map((s) => (
                 <tr key={s.id}>
-                  <td style={cell}>{roleLabel(s.role)}</td>
+                  <td style={cell}>{roleLabel(s.role)}{s.revision > 0 ? ` (rev ${s.revision})` : ""}</td>
                   <td style={cell}>
                     {s.actedBy ? (
                       <>

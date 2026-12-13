@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isPureReduction, sameLines } from "./change";
 import { attachmentProblems } from "./attachments";
 import { roleChangeProblems } from "./admin-service";
 import { computeRoute, DoaConfig, FT_DOA_V5, validateConfig } from "./doa";
@@ -112,4 +113,15 @@ describe("attachment rules", () => {
     expect(attachmentProblems([f("empty.pdf", 0)]).length).toBe(1);
   });
   it("limits files per upload", () => expect(attachmentProblems([1, 2, 3, 4, 5, 6].map((i) => f(`${i}.pdf`))).length).toBe(1));
+});
+
+describe("change order rules", () => {
+  const oil = { qty: 2, uom: "DR", partNo: "99448902", description: "Mobil DTE 10", unitPrice: 3003.72 };
+  const kit = { qty: 1, uom: "KIT", partNo: "K1", description: "Kit", unitPrice: 500 };
+  it("lower quantity is a pure reduction", () => expect(isPureReduction([oil, kit], [{ ...oil, qty: 1 }, kit])).toBe(true));
+  it("removing a line is a pure reduction", () => expect(isPureReduction([oil, kit], [oil])).toBe(true));
+  it("price change is not", () => expect(isPureReduction([oil], [{ ...oil, qty: 1, unitPrice: 4000 }])).toBe(false));
+  it("swapping an item is not, even if cheaper", () => expect(isPureReduction([oil], [{ ...kit }])).toBe(false));
+  it("increase is not", () => expect(isPureReduction([oil], [{ ...oil, qty: 3 }])).toBe(false));
+  it("detects no change", () => expect(sameLines([oil, kit], [kit, oil])).toBe(true));
 });

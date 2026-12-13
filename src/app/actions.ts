@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { addPerson, createDelegation, proposeDoa, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
 import { DoaConfig, SpendType } from "@/lib/doa";
-import { actOnPo, activeDoa, addAttachments, cancelPo, LineInput, submitPo } from "@/lib/po-service";
+import { actOnPo, activeDoa, addAttachments, cancelPo, LineInput, requestChange, submitPo, withdrawChange } from "@/lib/po-service";
 import { fromFormData } from "@/lib/attachments";
 import { requireUser } from "@/lib/session";
 
@@ -176,4 +176,34 @@ export async function addAttachmentsAction(form: FormData) {
     redirect(`/po/${id}?error=${encodeURIComponent(msg(e))}`);
   }
   redirect(`/po/${id}?ok=File added`);
+}
+
+export async function requestChangeAction(_prev: { error?: string } | undefined, form: FormData) {
+  const user = await requireUser();
+  const id = s(form, "poId");
+  let applied = false;
+  try {
+    const lines: LineInput[] = JSON.parse(s(form, "lines") || "[]");
+    const co = await requestChange(
+      user,
+      id,
+      { reason: s(form, "reason"), lines: lines.map((l) => ({ ...l, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })) },
+      await fromFormData(form),
+    );
+    applied = co.status === "APPLIED";
+  } catch (e) {
+    return { error: msg(e) };
+  }
+  redirect(`/po/${id}?ok=${applied ? "Reduction applied" : "Change submitted for approval"}`);
+}
+
+export async function withdrawChangeAction(form: FormData) {
+  const user = await requireUser();
+  const id = s(form, "poId");
+  try {
+    await withdrawChange(user, id);
+  } catch (e) {
+    redirect(`/po/${id}?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect(`/po/${id}?ok=Change withdrawn`);
 }
