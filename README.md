@@ -30,6 +30,7 @@ how the process would work. It runs on sample data with fictional people.
 | Classification | Spend type comes from the GL account, so the requester cannot pick the cheaper chain. |
 | Audit trail | Every action is logged. The database rejects UPDATE, DELETE and TRUNCATE on the log, and each event is SHA-256 hash-chained to the previous one. The Audit trail page verifies the chain. |
 | DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
+| Access changes | Granting or removing an approval role is requested by one DOA Administrator and applied only after a different one approves. Neither can be the person whose access changes. Full history kept. |
 | Delegation evidence | Delegations are recorded with dates and reason, and can be revoked. |
 
 ## What production would still need
@@ -38,7 +39,7 @@ how the process would work. It runs on sample data with fictional people.
 - IT general controls: an IT owner, access reviews, change management on the code, backups, environment separation.
 - ERP integration (or confirmation that SAP ONE workflow covers the site), vendor and GL master data from the ERP.
 - E-mail notifications and reminders, attachments (quotes), and PO change orders (re-approval on increase).
-- Admin screens for users, roles, vendors and GL accounts (seeded data only today).
+- Admin screens for vendors and GL accounts (seeded data only today), and a periodic access review report.
 
 ## Run it locally
 
@@ -71,7 +72,8 @@ Use **Acting as** in the header to switch people.
 3. **Dana Brooks** (Buyer): open the intercompany PO you raised and see that you cannot approve it.
 4. **Riley Chen**'s second steel order at the sample site is routed on $110,000, the total with the first order on the same project.
 5. **Jordan Lee** proposes a DOA change on the DOA matrix page, then **Emerson Clark** approves it.
-6. **Audit trail** shows every step and confirms the hash chain is intact.
+6. **Jordan Lee** adds a person on People & roles and requests a role for them, then **Emerson Clark** approves it.
+7. **Audit trail** shows every step and confirms the hash chain is intact.
 
 ## Confirmed design decisions
 

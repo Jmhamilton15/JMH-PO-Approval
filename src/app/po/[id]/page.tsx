@@ -89,12 +89,12 @@ export default async function PoPage({ params, searchParams }: { params: Promise
             ))}
           </ol>
           {decision.ok ? (
-            <form action={actAction} className="noprint" style={{ marginTop: 12 }}>
+            <form className="noprint" style={{ marginTop: 12 }}>
               <input type="hidden" name="poId" value={po.id} />
               <label>Comment (required to reject)<textarea name="comment" /></label>
               <div className="actions">
-                <button name="action" value="APPROVE">Approve{decision.onBehalfOfId ? " (as delegate)" : ""}</button>
-                <button name="action" value="REJECT" className="danger">Reject</button>
+                <button formAction={actAction.bind(null, "APPROVE")}>Approve{decision.onBehalfOfId ? " (as delegate)" : ""}</button>
+                <button formAction={actAction.bind(null, "REJECT")} className="danger">Reject</button>
               </div>
             </form>
           ) : (

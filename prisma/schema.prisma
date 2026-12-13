@@ -16,6 +16,7 @@ model Site {
   address     String
   roles       RoleAssignment[]
   orders      PurchaseOrder[]
+  roleChanges RoleChange[]
 }
 
 model User {
@@ -31,6 +32,9 @@ model User {
   delegationsTaken Delegation[]     @relation("delegate")
   doaProposed      DoaVersion[]     @relation("proposer")
   doaReviewed      DoaVersion[]     @relation("reviewer")
+  roleChanges      RoleChange[]     @relation("subject")
+  roleProposed     RoleChange[]     @relation("rcProposer")
+  roleReviewed     RoleChange[]     @relation("rcReviewer")
 }
 
 /// A user holds a DOA role. siteId null means the role covers every site (BU, FT, ITT level).
@@ -172,4 +176,25 @@ model AuditEvent {
   data     Json
   prevHash String
   hash     String
+}
+
+/// Request to grant or revoke a DOA role. Takes effect only after a different DOA Administrator
+/// approves, and neither admin may be the person whose access changes.
+model RoleChange {
+  id            String    @id @default(cuid())
+  action        String // GRANT | REVOKE
+  userId        String
+  role          String
+  siteId        String?
+  reason        String
+  status        String // PENDING | APPLIED | REJECTED
+  proposedById  String
+  proposedAt    DateTime  @default(now())
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewComment String?
+  user          User      @relation("subject", fields: [userId], references: [id])
+  site          Site?     @relation(fields: [siteId], references: [id])
+  proposedBy    User      @relation("rcProposer", fields: [proposedById], references: [id])
+  reviewedBy    User?     @relation("rcReviewer", fields: [reviewedById], references: [id])
 }

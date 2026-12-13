@@ -22,6 +22,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Link href="/">Dashboard</Link>
             <Link href="/po/new">New requisition</Link>
             <Link href="/delegations">Delegations</Link>
+            <Link href="/people">People &amp; roles</Link>
             <Link href="/doa">DOA matrix</Link>
             <Link href="/audit">Audit trail</Link>
           </nav>

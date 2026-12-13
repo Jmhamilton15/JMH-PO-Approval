@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { roleChangeProblems } from "./admin-service";
 import { computeRoute, DoaConfig, FT_DOA_V5, validateConfig } from "./doa";
 import { canAct } from "./sod";
 
@@ -87,4 +88,16 @@ describe("segregation of duties", () => {
   });
   it("delegate who raised the PO cannot approve it", () =>
     expect(canAct("deputy", { ...step, requesterId: "deputy" }, assignments, [del], today).ok).toBe(false));
+});
+
+describe("role change rules", () => {
+  const base = { action: "GRANT", role: "PLANT_GM", siteId: "s1", subjectId: "u2", actorId: "admin", alreadyHeld: false };
+  it("valid grant", () => expect(roleChangeProblems(base)).toEqual([]));
+  it("cannot change own access", () => expect(roleChangeProblems({ ...base, subjectId: "admin" }).length).toBe(1));
+  it("site role needs a site", () => expect(roleChangeProblems({ ...base, siteId: null }).length).toBe(1));
+  it("global role takes no site", () => expect(roleChangeProblems({ ...base, role: "FT_CFO" }).length).toBe(1));
+  it("no duplicate grant or missing revoke", () => {
+    expect(roleChangeProblems({ ...base, alreadyHeld: true }).length).toBe(1);
+    expect(roleChangeProblems({ ...base, action: "REVOKE" }).length).toBe(1);
+  });
 });

@@ -90,12 +90,12 @@ export default async function DoaPage({ searchParams }: { searchParams: Promise<
           <p>Proposed by {pending.proposedBy.name} on {dt(pending.proposedAt)}: “{pending.changeNote}”</p>
           <Diff from={cfg} to={pending.config as unknown as DoaConfig} />
           {isAdmin && pending.proposedById !== me.id ? (
-            <form action={reviewDoaAction}>
+            <form>
               <input type="hidden" name="versionId" value={pending.id} />
               <label>Review comment<input name="comment" /></label>
               <div className="actions">
-                <button name="decision" value="approve">Approve and activate</button>
-                <button name="decision" value="reject" className="danger">Reject</button>
+                <button formAction={reviewDoaAction.bind(null, "approve")}>Approve and activate</button>
+                <button formAction={reviewDoaAction.bind(null, "reject")} className="danger">Reject</button>
               </div>
             </form>
           ) : (

@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { createDelegation, proposeDoa, reviewDoa, revokeDelegation } from "@/lib/admin-service";
+import { addPerson, createDelegation, proposeDoa, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
 import { DoaConfig, SpendType } from "@/lib/doa";
 import { actOnPo, activeDoa, cancelPo, LineInput, submitPo } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
@@ -43,10 +43,10 @@ export async function submitPoAction(_prev: { error?: string } | undefined, form
   redirect(`/po/${id}?ok=Submitted`);
 }
 
-export async function actAction(form: FormData) {
+export async function actAction(decision: "APPROVE" | "REJECT", form: FormData) {
   const user = await requireUser();
   const id = s(form, "poId");
-  const action = s(form, "action") === "REJECT" ? "REJECT" : "APPROVE";
+  const action = decision === "REJECT" ? "REJECT" : "APPROVE";
   try {
     await actOnPo(user, id, action, s(form, "comment"));
   } catch (e) {
@@ -93,9 +93,9 @@ export async function proposeDoaAction(form: FormData) {
   redirect("/doa?ok=Change proposed. A different DOA Administrator must approve it before it takes effect.");
 }
 
-export async function reviewDoaAction(form: FormData) {
+export async function reviewDoaAction(decision: "approve" | "reject", form: FormData) {
   const user = await requireUser();
-  const approve = s(form, "decision") === "approve";
+  const approve = decision === "approve";
   try {
     await reviewDoa(user, s(form, "versionId"), approve, s(form, "comment"));
   } catch (e) {
@@ -127,4 +127,41 @@ export async function revokeDelegationAction(form: FormData) {
     redirect(`/delegations?error=${encodeURIComponent(msg(e))}`);
   }
   redirect("/delegations?ok=Delegation revoked");
+}
+
+export async function addPersonAction(form: FormData) {
+  const user = await requireUser();
+  try {
+    await addPerson(user, { name: s(form, "name"), email: s(form, "email"), title: s(form, "title") });
+  } catch (e) {
+    redirect(`/people?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect("/people?ok=Person added. Request a role for them below.");
+}
+
+export async function requestRoleChangeAction(form: FormData) {
+  const user = await requireUser();
+  try {
+    await requestRoleChange(user, {
+      action: s(form, "changeType") === "REVOKE" ? "REVOKE" : "GRANT",
+      userId: s(form, "userId"),
+      role: s(form, "role"),
+      siteId: s(form, "siteId") || null,
+      reason: s(form, "reason"),
+    });
+  } catch (e) {
+    redirect(`/people?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect("/people?ok=Change requested. A different DOA Administrator must approve it before it takes effect.");
+}
+
+export async function reviewRoleChangeAction(decision: "approve" | "reject", form: FormData) {
+  const user = await requireUser();
+  const approve = decision === "approve";
+  try {
+    await reviewRoleChange(user, s(form, "id"), approve, s(form, "comment"));
+  } catch (e) {
+    redirect(`/people?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect(`/people?ok=${approve ? "Change approved and applied" : "Change rejected"}`);
 }
