@@ -6,6 +6,7 @@ import { appToday, canAct, covers } from "./sod";
 import { attachmentProblems, storeAttachments, UploadFile } from "./attachments";
 import { detectSplit, SPLIT_WINDOW_DAYS, SplitCheck } from "./split";
 import { isPureReduction, linesTotal, sameLines, SimpleLine } from "./change";
+import { codeLabel, CodeKind, findCode, KIND_LABEL } from "./site-codes";
 
 type Actor = { id: string; name: string };
 
@@ -48,7 +49,7 @@ export interface LineInput {
 export interface PoInput {
   siteId: string;
   vendorId: string;
-  /** Free text: sites do not share a chart of accounts. */
+  /** Free text, unless the site has loaded a GL account list (then it must be on the list). */
   glAccount: string;
   /** Chosen by the requester; the first approver confirms or changes it. */
   spendType: string;
@@ -109,6 +110,18 @@ export function validatePoInput(input: PoInput): string[] {
   return errs;
 }
 
+/**
+ * If the site has a GL account or cost center list, the value must be on it, and is stored as
+ * "code description". Sites without a list keep free text.
+ */
+async function pickFromSiteList(tx: Tx, site: { id: string; code: string }, kind: CodeKind, value: string) {
+  const list = await tx.siteCode.findMany({ where: { siteId: site.id, kind }, select: { code: true, description: true } });
+  if (!list.length) return value.trim();
+  const hit = findCode(list, value);
+  if (!hit) throw new Error(`${KIND_LABEL[kind]} "${value.trim()}" is not on site ${site.code}'s list. Pick one from the list.`);
+  return codeLabel(hit);
+}
+
 /** Line totals are always computed on the server, rounded to cents. */
 export const lineExtended = (l: LineInput) => Math.round(l.qty * l.unitPrice * 100) / 100;
 
@@ -119,6 +132,8 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
   return prisma.$transaction(async (tx) => {
     // One query at a time: a transaction runs on a single database connection.
     const site = await tx.site.findUniqueOrThrow({ where: { id: input.siteId } });
+    const glAccount = await pickFromSiteList(tx, site, "GL", input.glAccount);
+    const costCenter = await pickFromSiteList(tx, site, "CC", input.costCenter);
     const vendor = input.vendorId === "NEW"
       ? await tx.vendor.create({ data: { number: `NEW-${Date.now().toString(36).toUpperCase()}`, name: input.newVendorName!.trim(), isNew: true } })
       : await tx.vendor.findUniqueOrThrow({ where: { id: input.vendorId } });
@@ -162,13 +177,13 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         siteId: site.id,
         requesterId: actor.id,
         vendorId: vendor.id,
-        glAccount: input.glAccount.trim(),
+        glAccount,
         spendType,
         requestedSpendType: spendType,
         isIntercompany: vendor.isIntercompany,
         isLegal,
         requestedLegal: isLegal,
-        costCenter: input.costCenter.trim(),
+        costCenter,
         projectCode,
         justification: input.justification.trim(),
         fobPoint: input.fobPoint || null,
@@ -222,7 +237,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         routingAmount,
         aggregatedWith: related.map((r) => r.reqNumber),
         spendType,
-        glAccount: input.glAccount.trim(),
+        glAccount,
         vendor: vendor.number,
         intercompany: vendor.isIntercompany,
         legal: isLegal,

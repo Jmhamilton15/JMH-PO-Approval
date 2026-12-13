@@ -3,12 +3,15 @@
 import { startTransition, useActionState, useMemo, useState } from "react";
 import { submitPoAction } from "@/app/actions";
 import { computeRoute, DoaConfig, ROLE_LABELS } from "@/lib/doa";
+import { codeLabel, findCode, SiteCodeRow } from "@/lib/site-codes";
 
 interface Props {
   defaultSiteId?: string;
   sites: { id: string; code: string; name: string }[];
   vendors: { id: string; label: string; isIntercompany: boolean }[];
   config: DoaConfig;
+  /** Each site's GL account and cost center lists, by site id. Missing or empty means free text. */
+  codes: Record<string, { GL: SiteCodeRow[]; CC: SiteCodeRow[] }>;
   /** Values copied from an earlier PO ("Buy again"). */
   initial?: Initial;
 }
@@ -35,7 +38,7 @@ type Line = { qty: string; uom: string; partNo: string; description: string; uni
 const blank: Line = { qty: "1", uom: "EA", partNo: "", description: "", unitPrice: "" };
 const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
-export default function PoForm({ defaultSiteId, sites, vendors, config, initial }: Props) {
+export default function PoForm({ defaultSiteId, sites, vendors, config, codes, initial }: Props) {
   const [state, action, pending] = useActionState(submitPoAction, undefined);
   const [siteId, setSiteId] = useState(initial?.siteId ?? defaultSiteId ?? "");
   const [vendorId, setVendorId] = useState(initial?.vendorId ?? "");
@@ -113,8 +116,8 @@ export default function PoForm({ defaultSiteId, sites, vendors, config, initial 
           <span><strong>Confidential</strong> <span className="muted">Only you, the approvers on this PO, their delegates and DOA Administrators can see it. Use for legal matters, personnel-related services or anything sensitive.</span></span>
         </label>
         <div className="row">
-          <label>GL account<input name="glAccount" required placeholder="As used at your site" defaultValue={initial?.glAccount} /></label>
-          <label>Cost center<input name="costCenter" required defaultValue={initial?.costCenter} /></label>
+          <CodeField label="GL account" name="glAccount" list={codes[siteId]?.GL} initial={initial?.glAccount} siteId={siteId} placeholder="As used at your site" />
+          <CodeField label="Cost center" name="costCenter" list={codes[siteId]?.CC} initial={initial?.costCenter} siteId={siteId} />
           <label>Project code {spendType === "DIRECT" ? "(same vendor + project are combined for approval)" : "(optional)"}<input name="projectCode" defaultValue={initial?.projectCode} /></label>
           <label>Material required by<input type="date" name="neededBy" /></label>
         </div>
@@ -191,5 +194,23 @@ export default function PoForm({ defaultSiteId, sites, vendors, config, initial 
       )}
       <button type="submit" disabled={pending}>{pending ? "Submitting…" : "Submit for approval"}</button>
     </form>
+  );
+}
+
+/** A pick list when the site has loaded one, otherwise free text. */
+function CodeField({ label, name, list, initial, siteId, placeholder }: {
+  label: string; name: string; list?: SiteCodeRow[]; initial?: string; siteId: string; placeholder?: string;
+}) {
+  if (!list?.length)
+    return <label>{label}<input key={siteId} name={name} required placeholder={placeholder} defaultValue={initial} /></label>;
+  // "Buy again" keeps the old value only if it is still on the site's list.
+  const hit = initial ? findCode(list, initial) : null;
+  return (
+    <label>{label}
+      <select key={siteId} name={name} required defaultValue={hit ? codeLabel(hit) : ""}>
+        <option value="">Choose from the site list…</option>
+        {list.map((r) => <option key={r.code} value={codeLabel(r)}>{codeLabel(r)}</option>)}
+      </select>
+    </label>
   );
 }

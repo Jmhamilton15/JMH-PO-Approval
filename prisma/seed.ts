@@ -86,7 +86,24 @@ async function main() {
     await audit(tx, { actorId: u["Emerson Clark"].id, actor: "Emerson Clark", entity: "DoaVersion", entityId: v1.id, action: "DOA_ACTIVATED", data: { versionNo: 1 } });
   });
 
-  // Sites don't share a chart of accounts, so the GL account is free text and the requester picks the type.
+  // Sites don't share a chart of accounts. Seneca Falls has loaded its own GL account and cost center
+  // lists, so its requesters pick from them; the sample site has no lists, so its requesters type freely.
+  await prisma.siteCode.createMany({
+    data: [
+      ["GL", "1310", "Inventory - raw materials"],
+      ["GL", "1320", "Inventory - purchased components"],
+      ["GL", "6110", "MRO supplies"],
+      ["GL", "6120", "Repairs and maintenance"],
+      ["GL", "6150", "Safety supplies"],
+      ["GL", "6210", "Outside services"],
+      ["GL", "6320", "Legal fees"],
+      ["CC", "2 SHOP", "Machine shop"],
+      ["CC", "PROD-ASSY", "Production assembly"],
+      ["CC", "MAINT", "Maintenance"],
+      ["CC", "QUALITY", "Quality"],
+      ["CC", "ADMIN", "Administration"],
+    ].map(([kind, code, description]) => ({ siteId: sf.id, kind, code, description })),
+  });
   const gl = {
     "1310": { glAccount: "1310 Inventory - raw materials", spendType: "DIRECT" },
     "1320": { glAccount: "1320 Inventory - purchased components", spendType: "DIRECT" },

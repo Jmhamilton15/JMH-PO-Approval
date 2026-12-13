@@ -6,13 +6,14 @@ import { requireUser } from "@/lib/session";
 import { canViewPo, viewerFor } from "@/lib/access";
 import PoForm, { Initial } from "@/components/PoForm";
 import Icon from "@/components/Icon";
+import type { SiteCodeRow } from "@/lib/site-codes";
 
 export default async function NewPo({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
   const { from } = await searchParams;
   const me = await requireUser();
   // A PO you can't see can't be copied either.
   const allowed = from ? await canViewPo(await viewerFor(me), from) : false;
-  const [sites, vendors, doa, source, recent] = await Promise.all([
+  const [sites, vendors, doa, source, recent, siteCodes] = await Promise.all([
     prisma.site.findMany({ orderBy: { code: "asc" } }),
     prisma.vendor.findMany({ orderBy: { name: "asc" } }),
     activeDoa(),
@@ -23,7 +24,10 @@ export default async function NewPo({ searchParams }: { searchParams: Promise<{ 
       take: 6,
       include: { vendor: true, lines: { orderBy: { lineNo: "asc" }, take: 1 } },
     }),
+    prisma.siteCode.findMany({ orderBy: { code: "asc" }, select: { siteId: true, kind: true, code: true, description: true } }),
   ]);
+  const codes: Record<string, { GL: SiteCodeRow[]; CC: SiteCodeRow[] }> = {};
+  for (const c of siteCodes) (codes[c.siteId] ??= { GL: [], CC: [] })[c.kind === "CC" ? "CC" : "GL"].push({ code: c.code, description: c.description });
   const defaultSite = me.roles.find((r) => r.siteId)?.siteId ?? sites[0]?.id;
   const initial: Initial | undefined = source
     ? {
@@ -82,6 +86,7 @@ export default async function NewPo({ searchParams }: { searchParams: Promise<{ 
         sites={sites.map((s) => ({ id: s.id, code: s.code, name: s.name }))}
         vendors={vendors.map((v) => ({ id: v.id, label: v.isNew ? `${v.name} (new, not set up)` : `${v.number} ${v.name}`, isIntercompany: v.isIntercompany }))}
         config={doa.config}
+        codes={codes}
         initial={initial}
       />
     </>
