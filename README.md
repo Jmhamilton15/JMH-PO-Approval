@@ -24,6 +24,8 @@ how the process would work. It runs on sample data with fictional people.
 - **Split-purchase check.** When other POs to the same vendor at the same site in the last 30 days would,
   together, need a higher approver than the new PO alone, the requester must explain why they are separate.
   The flag and explanation are shown to every approver and kept on the PO.
+- **New vendor flag.** A requester can enter a vendor that isn't set up yet; the PO is flagged NEW VENDOR for
+  every approver, on the printout and in the CSV. Vendor approval and setup stay outside this app.
 - **Attachments** such as quotes and specs, added when the requisition is raised or while it is pending
   (by the requester or the approver it is waiting on). Up to 10 MB per file; PDF, image, Office, CSV, text and
   e-mail files only. Files are always downloaded, never shown inline.

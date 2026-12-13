@@ -57,6 +57,8 @@ model Vendor {
   name           String
   isIntercompany Boolean         @default(false)
   orders         PurchaseOrder[]
+  /// Entered by a requester and not yet set up in the vendor master (setup happens outside this app).
+  isNew          Boolean         @default(false)
 }
 
 /// Spend type is fixed by the GL account so the requester cannot choose the approval chain.
@@ -125,6 +127,8 @@ model PurchaseOrder {
   splitFlagged   Boolean        @default(false)
   splitDetail    Json?
   splitReason    String?
+  /// The vendor was new (not yet set up) when this PO was raised.
+  newVendor      Boolean        @default(false)
 }
 
 model PoLine {

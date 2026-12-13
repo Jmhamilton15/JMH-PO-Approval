@@ -60,6 +60,8 @@ export interface PoInput {
   neededBy?: string;
   /** Requester's explanation when the PO is flagged as a possible split purchase. */
   splitReason?: string;
+  /** When vendorId is "NEW": a vendor not yet set up. The PO is flagged as a new-vendor purchase. */
+  newVendorName?: string;
   lines: LineInput[];
 }
 
@@ -74,6 +76,7 @@ export function validatePoInput(input: PoInput): string[] {
   const errs: string[] = [];
   if (!input.siteId) errs.push("Site is required");
   if (!input.vendorId) errs.push("Vendor is required");
+  if (input.vendorId === "NEW" && !input.newVendorName?.trim()) errs.push("Enter the new vendor's name");
   if (!input.glAccountId) errs.push("GL account is required");
   if (!input.costCenter?.trim()) errs.push("Cost center is required");
   if (!input.justification?.trim()) errs.push("Business justification is required");
@@ -97,7 +100,9 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
   return prisma.$transaction(async (tx) => {
     const [site, vendor, gl, doa] = await Promise.all([
       tx.site.findUniqueOrThrow({ where: { id: input.siteId } }),
-      tx.vendor.findUniqueOrThrow({ where: { id: input.vendorId } }),
+      input.vendorId === "NEW"
+        ? tx.vendor.create({ data: { number: `NEW-${Date.now().toString(36).toUpperCase()}`, name: input.newVendorName!.trim(), isNew: true } })
+        : tx.vendor.findUniqueOrThrow({ where: { id: input.vendorId } }),
       tx.glAccount.findUniqueOrThrow({ where: { id: input.glAccountId } }),
       activeDoa(tx),
     ]);
@@ -153,6 +158,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         routingAmount: new Prisma.Decimal(routingAmount.toFixed(2)),
         status: "PENDING",
         doaVersionId: doa.id,
+        newVendor: vendor.isNew,
         splitFlagged: !!split,
         splitDetail: split ? (split as object) : undefined,
         splitReason: split ? splitReason : null,
@@ -197,6 +203,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         legal: gl.isLegal,
         doaVersion: doa.versionNo,
         route: route.map((s) => s.role),
+        newVendor: vendor.isNew ? vendor.name : null,
         possibleSplit: split ? { with: split.others.map((o) => o.reqNumber), combinedAmount: split.combinedAmount, reason: splitReason } : null,
       },
     });

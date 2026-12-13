@@ -45,7 +45,14 @@ export default async function PoPage({ params, searchParams }: { params: Promise
         {po.reqNumber} {po.poNumber && <>· {po.poNumber}</>} {po.revision > 0 && <>rev {po.revision}</>}{" "}
         <span className={STATUS_CLASS[po.status]}>{po.status}</span>
         {pendingChange && <> <span className="tag amber">CHANGE PENDING</span></>}
+        {po.newVendor && <> <span className="tag red">NEW VENDOR</span></>}
       </h1>
+      {po.newVendor && (
+        <div className="note">
+          <strong>New vendor.</strong> {po.vendor.name} was not set up in the vendor master when this PO was raised.
+          Vendor approval and setup happen outside this app; confirm it is complete before the PO is issued.
+        </div>
+      )}
       {po.splitFlagged && (() => {
         const d = po.splitDetail as unknown as SplitCheck;
         return (
@@ -67,7 +74,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
           <h2>Details</h2>
           <dl className="kv">
             <dt>Site</dt><dd>{po.site.code} {po.site.name}</dd>
-            <dt>Vendor</dt><dd>{po.vendor.number} {po.vendor.name} {po.isIntercompany && <span className="tag blue">Intercompany</span>}</dd>
+            <dt>Vendor</dt><dd>{po.vendor.isNew ? "" : po.vendor.number} {po.vendor.name} {po.isIntercompany && <span className="tag blue">Intercompany</span>}</dd>
             <dt>GL account</dt><dd>{po.glAccount.number} {po.glAccount.name}</dd>
             <dt>Spend type</dt><dd>{po.spendType === "DIRECT" ? "Direct material" : "Indirect"} {po.isLegal && <span className="tag blue">Legal</span>}</dd>
             <dt>Cost center</dt><dd>{po.costCenter}</dd>

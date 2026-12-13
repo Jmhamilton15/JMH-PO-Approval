@@ -69,7 +69,11 @@ export default function PoForm({ defaultSiteId, sites, vendors, gls, config }: P
             <select name="vendorId" value={vendorId} onChange={(e) => setVendorId(e.target.value)} required>
               <option value="">Choose…</option>
               {vendors.map((v) => <option key={v.id} value={v.id}>{v.label}{v.isIntercompany ? " (intercompany)" : ""}</option>)}
+              <option value="NEW">+ New vendor (not set up yet)</option>
             </select>
+            {vendorId === "NEW" && (
+              <input name="newVendorName" placeholder="New vendor name" required style={{ marginTop: 6 }} />
+            )}
           </label>
           <label>GL account
             <select name="glAccountId" value={glId} onChange={(e) => setGlId(e.target.value)} required>

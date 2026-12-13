@@ -34,7 +34,7 @@ export default async function PrintPo({ params }: { params: Promise<{ id: string
           <tr>
             <td style={cell} rowSpan={4}>
               <div style={{ fontSize: 10, fontWeight: 700 }}>VENDOR</div>
-              {po.vendor.name}<br />Vendor #: {po.vendor.number}
+              {po.vendor.name}<br />Vendor #: {po.vendor.isNew ? "NEW VENDOR, not yet set up" : po.vendor.number}
             </td>
             <td style={head}>P.O. NO.</td><td style={cell}>{po.poNumber ? `${po.poNumber}${po.revision ? ` rev ${po.revision}` : ""}` : "(assigned on approval)"}</td>
           </tr>
