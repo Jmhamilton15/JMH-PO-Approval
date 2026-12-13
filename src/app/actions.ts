@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { addPerson, attestAccessReview, createDelegation, proposeDoa, proposeSiteChange, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
+import { addPerson, attestAccessReview, createDelegation, proposeDoa, proposeSiteChange, replaceSiteCodes, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
 import { DoaConfig, OPTIONAL_ROLES, SpendType } from "@/lib/doa";
 import { actOnPo, activeDoa, answerInfo, reclassifyPo, requestInfo, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
 import type { SplitCheck } from "@/lib/split";
@@ -171,6 +171,32 @@ export async function proposeSiteAction(form: FormData) {
     redirect(`/sites?error=${encodeURIComponent(msg(e))}${isNew ? "" : `&edit=${encodeURIComponent(code)}`}#form`);
   }
   redirect(`/sites?ok=${encodeURIComponent(`Site ${code} submitted. A different DOA Administrator must approve it on the DOA matrix page.`)}`);
+}
+
+export async function saveSiteCodesAction(form: FormData) {
+  const user = await requireUser();
+  const site = s(form, "site");
+  const kind = s(form, "kind") === "CC" ? "CC" : "GL";
+  const back = `/sites?codes=${encodeURIComponent(site)}`;
+  let text = s(form, "list");
+  let result: Awaited<ReturnType<typeof replaceSiteCodes>>;
+  try {
+    const file = form.get("file");
+    if (file instanceof File && file.size > 0) {
+      if (file.size > 2_000_000) throw new Error("The file is larger than 2 MB");
+      text = await file.text();
+    }
+    if (s(form, "clear") !== "1" && !text.trim()) throw new Error("Paste the list or choose a file. To go back to free text, use Remove list.");
+    result = await replaceSiteCodes(user, site, kind, s(form, "clear") === "1" ? "" : text, s(form, "changeNote"));
+  } catch (e) {
+    redirect(`${back}&error=${encodeURIComponent(msg(e))}#${kind}`);
+  }
+  revalidatePath("/sites");
+  const name = kind === "GL" ? "GL account" : "Cost center";
+  const ok = result.count
+    ? `${name} list for site ${site} saved: ${result.count} codes (${result.added.length} added, ${result.removed.length} removed, ${result.renamed.length} renamed).`
+    : `${name} list for site ${site} removed. Requesters type it freely again.`;
+  redirect(`${back}&ok=${encodeURIComponent(ok)}#${kind}`);
 }
 
 export async function reviewDoaAction(decision: "approve" | "reject", form: FormData) {

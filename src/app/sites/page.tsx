@@ -5,7 +5,8 @@ import { usd0 } from "@/lib/format";
 import { activeDoa } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
 import type { SiteRecord } from "@/lib/admin-service";
-import { proposeSiteAction } from "@/app/actions";
+import { proposeSiteAction, saveSiteCodesAction } from "@/app/actions";
+import { canEditSiteCodes, CodeKind, KIND_LABEL } from "@/lib/site-codes";
 
 const TYPES: [SpendType, string][] = [["DIRECT", "Direct material"], ["INDIRECT", "Indirect"]];
 
@@ -14,15 +15,22 @@ const limitsText = (r?: SiteRules) =>
     .flatMap(([st, m]) => Object.entries(m ?? {}).map(([role, lim]) => `${st === "DIRECT" ? "Direct" : "Indirect"} ${ROLE_LABELS[role]}: ${usd0(lim)}`))
     .join("; ");
 
-export default async function Sites({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; edit?: string }> }) {
-  const { ok, error, edit } = await searchParams;
+export default async function Sites({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; edit?: string; codes?: string }> }) {
+  const { ok, error, edit, codes } = await searchParams;
   const me = await requireUser();
   const isAdmin = me.roles.some((r) => r.role === "DOA_ADMIN");
-  const [active, sites, pending] = await Promise.all([
+  const [active, sites, pending, counts] = await Promise.all([
     activeDoa(),
     prisma.site.findMany({ orderBy: { code: "asc" } }),
     prisma.doaVersion.findFirst({ where: { status: "PENDING" }, include: { proposedBy: true } }),
+    prisma.siteCode.groupBy({ by: ["siteId", "kind"], _count: { _all: true } }),
   ]);
+  const count = (siteId: string, kind: CodeKind) => counts.find((c) => c.siteId === siteId && c.kind === kind)?._count._all ?? 0;
+  const listSite = codes ? sites.find((x) => x.code === codes) : undefined;
+  const lists = listSite
+    ? await prisma.siteCode.findMany({ where: { siteId: listSite.id }, orderBy: { code: "asc" }, select: { kind: true, code: true, description: true } })
+    : [];
+  const canEditLists = !!listSite && canEditSiteCodes(me, listSite.id);
   const cfg = active.config;
   const bus = [...new Set(sites.map((s) => s.bu).filter(Boolean))].sort();
   const editing = edit ? sites.find((s) => s.code === edit) : undefined;
@@ -52,7 +60,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
       <div className="card">
         <h2>Sites ({sites.length})</h2>
         <table className="grid stack">
-          <thead><tr><th>Site</th><th>Business unit</th><th>Optional roles in use</th><th>Stricter local limits</th><th></th></tr></thead>
+          <thead><tr><th>Site</th><th>Business unit</th><th>Optional roles in use</th><th>Stricter local limits</th><th>GL accounts / cost centers</th><th></th></tr></thead>
           <tbody>
             {sites.map((s) => (
               <tr key={s.id}>
@@ -60,12 +68,63 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
                 <td data-label="BU">{s.bu || <span className="muted">Not set</span>}</td>
                 <td data-label="Optional roles">{cfg.sites[s.code]?.optionalRoles.map((x) => ROLE_LABELS[x]).join(", ") || "None"}</td>
                 <td data-label="Local limits">{limitsText(cfg.sites[s.code]) || "None (FT limits apply)"}</td>
+                <td data-label="GL / cost centers">
+                  <Link href={`/sites?codes=${encodeURIComponent(s.code)}#lists`}>
+                    {(["GL", "CC"] as CodeKind[]).map((k) => (count(s.id, k) ? `${count(s.id, k)} ${k === "GL" ? "GL" : "CC"}` : `${k === "GL" ? "GL" : "CC"} free text`)).join(" · ")}
+                  </Link>
+                </td>
                 <td data-label="">{isAdmin && !pending && <Link className="btn secondary" href={`/sites?edit=${encodeURIComponent(s.code)}#form`}>Change</Link>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {listSite && (
+        <div className="card" id="lists">
+          <h2>GL accounts and cost centers: {listSite.code} {listSite.name}</h2>
+          <p className="muted" style={{ marginTop: -6 }}>
+            When a site has a list, requesters must pick from it. With no list, they type the value. The site's Site Controller or a DOA Administrator keeps them up to date. Changes apply to new requisitions right away and are recorded in the audit trail.
+            {" "}<Link href="/sites">Close</Link>
+          </p>
+          <div className="row" style={{ alignItems: "flex-start" }}>
+            {(["GL", "CC"] as CodeKind[]).map((kind) => {
+              const rows = lists.filter((r) => r.kind === kind);
+              return (
+                <div key={kind} id={kind} style={{ flex: 1, minWidth: 280 }}>
+                  <h3>{KIND_LABEL[kind]}s ({rows.length ? rows.length : "free text"})</h3>
+                  {rows.length > 0 && (
+                    <div style={{ maxHeight: 260, overflow: "auto", marginBottom: 10 }}>
+                      <table className="grid">
+                        <thead><tr><th>Code</th><th>Description</th></tr></thead>
+                        <tbody>{rows.map((r) => <tr key={r.code}><td>{r.code}</td><td>{r.description}</td></tr>)}</tbody>
+                      </table>
+                    </div>
+                  )}
+                  {canEditLists ? (
+                    <form action={saveSiteCodesAction}>
+                      <input type="hidden" name="site" value={listSite.code} />
+                      <input type="hidden" name="kind" value={kind} />
+                      <label>{rows.length ? "Replace the list" : "Load a list"}: one per line, code then description. Paste from Excel or a CSV.
+                        <textarea name="list" rows={6} placeholder={kind === "GL" ? "6110, MRO supplies\n6120, Repairs and maintenance" : "2 SHOP, Shop floor\nADMIN, Administration"}
+                          defaultValue={rows.map((r) => (r.description ? `${r.code}\t${r.description}` : r.code)).join("\n")} />
+                      </label>
+                      <label>Or upload a CSV file (replaces what is pasted above)<input type="file" name="file" accept=".csv,.txt,text/csv,text/plain" /></label>
+                      <label>What is changing and why (required)<input name="changeNote" required maxLength={1000} /></label>
+                      <div className="row">
+                        <button>Save list</button>
+                        {rows.length > 0 && <button className="secondary" name="clear" value="1">Remove list (back to free text)</button>}
+                      </div>
+                    </form>
+                  ) : (
+                    <p className="muted">Only this site&apos;s Site Controller or a DOA Administrator can change these lists.</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {isAdmin && !pending && (
         <div className="card" id="form">

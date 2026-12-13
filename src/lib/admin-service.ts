@@ -1,6 +1,7 @@
 import { audit } from "./audit";
 import { prisma } from "./db";
 import { BU_ROLES, DoaConfig, OPTIONAL_ROLES, ROLE_LABELS, SITE_ROLES, SiteRules, validateConfig } from "./doa";
+import { canEditSiteCodes, CodeKind, diffCodes, parseCodeList } from "./site-codes";
 
 type Actor = { id: string; name: string; roles: { role: string }[] };
 
@@ -222,5 +223,35 @@ export async function attestAccessReview(actor: Actor, period: string, note: str
     const snapshot = roles.map((r) => ({ person: r.user.name, email: r.user.email, role: r.role, site: r.site?.code ?? null, bu: r.bu }));
     const rev = await tx.accessReview.create({ data: { reviewerId: actor.id, reviewer: actor.name, period: period.trim(), note: note.trim(), snapshot } });
     await audit(tx, { actorId: actor.id, actor: actor.name, entity: "AccessReview", entityId: rev.id, action: "ACCESS_REVIEW_COMPLETED", data: { period: period.trim(), note: note.trim(), roleHolders: snapshot.length } });
+  });
+}
+
+/**
+ * Replaces a site's GL account or cost center list. An empty list turns the field back to free text.
+ * Takes effect at once; the audit trail records who changed it, why, and which codes changed.
+ */
+export async function replaceSiteCodes(
+  actor: { id: string; name: string; roles: { role: string; siteId?: string | null }[] },
+  siteCode: string, kind: CodeKind, text: string, changeNote: string,
+) {
+  if (kind !== "GL" && kind !== "CC") throw new Error("Unknown list");
+  if (!changeNote.trim()) throw new Error("Say what is changing and why");
+  if (changeNote.length > 1000) throw new Error("The reason is too long (1,000 characters at most)");
+  const { rows, errors } = parseCodeList(text);
+  if (errors.length) throw new Error(errors.slice(0, 5).join(". ") + (errors.length > 5 ? `. And ${errors.length - 5} more problems` : ""));
+  return prisma.$transaction(async (tx) => {
+    const site = await tx.site.findUnique({ where: { code: siteCode } });
+    if (!site) throw new Error(`Site ${siteCode} not found`);
+    if (!canEditSiteCodes(actor, site.id)) throw new Error(`Only site ${site.code}'s Site Controller or a DOA Administrator can change its lists`);
+    const before = await tx.siteCode.findMany({ where: { siteId: site.id, kind }, select: { code: true, description: true } });
+    const diff = diffCodes(before, rows);
+    await tx.siteCode.deleteMany({ where: { siteId: site.id, kind } });
+    if (rows.length) await tx.siteCode.createMany({ data: rows.map((r) => ({ siteId: site.id, kind, code: r.code, description: r.description })) });
+    await audit(tx, {
+      actorId: actor.id, actor: actor.name, entity: "Site", entityId: site.id,
+      action: kind === "GL" ? "GL_LIST_REPLACED" : "COST_CENTER_LIST_REPLACED",
+      data: { site: site.code, before: before.length, after: rows.length, ...diff, note: changeNote.trim() },
+    });
+    return { count: rows.length, ...diff };
   });
 }
