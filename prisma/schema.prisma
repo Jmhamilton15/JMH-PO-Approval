@@ -137,6 +137,10 @@ model PurchaseOrder {
   /// The vendor was new (not yet set up) when this PO was raised.
   newVendor                   Boolean        @default(false)
   infoRequests                InfoRequest[]
+  /// "Buy again": the earlier PO this one was copied from.
+  copiedFromId                String?
+  /// Confidential: visible only to the requester, the approval chain, their delegates and DOA Administrators.
+  confidential                Boolean        @default(false)
 }
 
 model PoLine {

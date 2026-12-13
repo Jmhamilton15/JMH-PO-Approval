@@ -13,7 +13,7 @@ export default async function Delegations({ searchParams }: { searchParams: Prom
     prisma.delegation.findMany({ orderBy: { createdAt: "desc" }, include: { delegator: { include: { roles: { include: { site: true } } } }, delegate: true } }),
   ]);
   const today = new Date().toISOString().slice(0, 10);
-  const approverRoles = me.roles.filter((r) => r.role !== "DOA_ADMIN");
+  const approverRoles = me.roles.filter((r) => r.role !== "DOA_ADMIN" && r.role !== "SITE_MEMBER");
   return (
     <>
       {ok && <div className="ok">{ok}</div>}

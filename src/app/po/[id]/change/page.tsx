@@ -5,10 +5,12 @@ import { usd } from "@/lib/format";
 import { activeDoa, canRequestChange } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
 import ChangeForm from "@/components/ChangeForm";
+import { userCanViewPo } from "@/lib/access";
 
 export default async function ChangePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const me = await requireUser();
+  if (!(await userCanViewPo(me, id))) notFound();
   const po = await prisma.purchaseOrder.findUnique({ where: { id }, include: { site: true, vendor: true, lines: { orderBy: { lineNo: "asc" } } } });
   if (!po) notFound();
   const pendingChange = await prisma.changeOrder.findFirst({ where: { poId: id, status: "PENDING" } });

@@ -3,11 +3,14 @@ import { prisma } from "@/lib/db";
 import { dOnly, dt, usd } from "@/lib/format";
 import { roleLabel } from "@/lib/po-service";
 import PrintButton from "@/components/PrintButton";
+import { requireUser } from "@/lib/session";
+import { userCanViewPo } from "@/lib/access";
 
 // Laid out after the current Excel "Requisition on Purchasing Department" form,
 // with the single signature line replaced by the full electronic DOA approval record.
 export default async function PrintPo({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!(await userCanViewPo(await requireUser(), id))) notFound();
   const po = await prisma.purchaseOrder.findUnique({
     where: { id },
     include: {

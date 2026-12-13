@@ -8,13 +8,19 @@ const csv = (header: string[], rows: unknown[][]) =>
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : "");
 const role = (r: string) => ROLE_LABELS[r] ?? r;
 
-export interface Range { from?: Date; to?: Date }
+export interface Range {
+  from?: Date;
+  to?: Date;
+  /** POs the person running the report may see. Undefined = all (DOA Administrators). */
+  poIds?: Set<string>;
+}
+const inScope = (r: Range) => (r.poIds ? { in: [...r.poIds] } : undefined);
 const between = (r: Range) => (r.from || r.to ? { ...(r.from ? { gte: r.from } : {}), ...(r.to ? { lt: r.to } : {}) } : undefined);
 
 /** Every approval decision: who approved what, at which DOA level, when, and on whose behalf. */
 export async function approvalHistory(r: Range) {
   const steps = await prisma.approvalStep.findMany({
-    where: { actedAt: between(r) ?? { not: null } },
+    where: { actedAt: between(r) ?? { not: null }, poId: inScope(r) },
     orderBy: { actedAt: "asc" },
     include: {
       actedBy: true, onBehalfOf: true,
@@ -97,11 +103,11 @@ export async function doaHistory() {
 export async function exceptions(r: Range) {
   const [pos, delegated] = await Promise.all([
     prisma.purchaseOrder.findMany({
-      where: { submittedAt: between(r), OR: [{ splitFlagged: true }, { newVendor: true }, { changeOrders: { some: {} } }, { status: "REJECTED" }] },
+      where: { id: inScope(r), submittedAt: between(r), OR: [{ splitFlagged: true }, { newVendor: true }, { changeOrders: { some: {} } }, { status: "REJECTED" }] },
       include: { vendor: true, requester: true, changeOrders: { include: { requester: true } } },
       orderBy: { submittedAt: "asc" },
     }),
-    prisma.approvalStep.findMany({ where: { onBehalfOfId: { not: null }, actedAt: between(r) }, include: { po: { include: { vendor: true } }, actedBy: true, onBehalfOf: true } }),
+    prisma.approvalStep.findMany({ where: { onBehalfOfId: { not: null }, actedAt: between(r), poId: inScope(r) }, include: { po: { include: { vendor: true } }, actedBy: true, onBehalfOf: true } }),
   ]);
   const rows: unknown[][] = [];
   for (const p of pos) {
@@ -119,7 +125,10 @@ export async function exceptions(r: Range) {
 
 /** The full audit log with hashes, for independent verification of the chain. */
 export async function auditLog(r: Range) {
-  const events = await prisma.auditEvent.findMany({ where: { at: between(r) }, orderBy: { id: "asc" } });
+  const all = await prisma.auditEvent.findMany({ where: { at: between(r) }, orderBy: { id: "asc" } });
+  // Confidential or other-site PO events are left out for people who can't see those POs.
+  // The hashes still chain over the full log, so a filtered export can't be verified on its own.
+  const events = all.filter((e) => !r.poIds || e.entity !== "PurchaseOrder" || r.poIds.has(e.entityId));
   return csv(["id", "at", "actor", "entity", "entity_id", "action", "data", "prev_hash", "hash"],
     events.map((e) => [e.id, iso(e.at), e.actor, e.entity, e.entityId, e.action, JSON.stringify(e.data), e.prevHash, e.hash]));
 }
@@ -132,6 +141,7 @@ export async function auditLog(r: Range) {
 export async function classificationReview(r: Range) {
   const pos = await prisma.purchaseOrder.findMany({
     where: {
+      id: inScope(r),
       submittedAt: between(r),
       OR: [{ spendType: "DIRECT" }, { requestedSpendType: "DIRECT" }, { classificationChanged: true }],
     },

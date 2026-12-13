@@ -1,7 +1,10 @@
 import { prisma } from "@/lib/db";
+import { requireUser } from "@/lib/session";
+import { userCanViewPo } from "@/lib/access";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string; aid: string }> }) {
   const { id, aid } = await params;
+  if (!(await userCanViewPo(await requireUser(), id))) return new Response("Not found", { status: 404 });
   const a = await prisma.attachment.findFirst({ where: { id: aid, poId: id } });
   if (!a) return new Response("Not found", { status: 404 });
   const name = a.fileName.replace(/["\\\r\n]/g, "_");

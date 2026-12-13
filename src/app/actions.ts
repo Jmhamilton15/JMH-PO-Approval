@@ -45,6 +45,8 @@ export async function submitPoAction(_prev: { error?: string; split?: SplitCheck
       neededBy: s(form, "neededBy"),
       splitReason: s(form, "splitReason"),
       newVendorName: s(form, "newVendorName"),
+      copiedFromId: s(form, "copiedFromId") || undefined,
+      confidential: s(form, "confidential") === "on",
       lines: lines.map((l) => ({ ...l, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })),
     }, await fromFormData(form));
     id = po.id;

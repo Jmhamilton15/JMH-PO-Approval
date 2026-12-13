@@ -16,7 +16,7 @@ const HEADER = [
 ];
 
 /** One row per PO line, ready to key or load into the ERP. */
-export async function posToCsv(where: { id?: string; status?: string }) {
+export async function posToCsv(where: { id?: string | { in: string[] }; status?: string }) {
   const pos = await prisma.purchaseOrder.findMany({
     where,
     orderBy: { submittedAt: "asc" },

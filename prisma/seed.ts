@@ -23,14 +23,14 @@ async function main() {
 
   const IP = "Industrial Process";
   const people: [string, string, [string, string | null, string?][]][] = [
-    ["Pat Morgan", "Maintenance Planner, Seneca Falls", []],
-    ["Blake Turner", "Operations Manager, Seneca Falls", []],
+    ["Pat Morgan", "Maintenance Planner, Seneca Falls", [["SITE_MEMBER", sf.id]]],
+    ["Blake Turner", "Operations Manager, Seneca Falls", [["SITE_MEMBER", sf.id]]],
     ["Dana Brooks", "Buyer, Seneca Falls", [["BUYER", sf.id]]],
     ["Alex Rivera", "Buyer, Seneca Falls", [["BUYER", sf.id]]],
     ["Chris Patel", "Purchasing Manager, Seneca Falls", [["LOCAL_PURCHASING_MGR", sf.id], ["SITE_PURCHASING_MGR", sf.id]]],
     ["Jordan Lee", "Site Controller, Seneca Falls", [["SITE_CONTROLLER", sf.id], ["DOA_ADMIN", null]]],
     ["Sam Ortiz", "Plant Manager, Seneca Falls", [["PLANT_GM", sf.id]]],
-    ["Riley Chen", "Project Engineer, Sample Site", []],
+    ["Riley Chen", "Project Engineer, Sample Site", [["SITE_MEMBER", s2.id]]],
     ["Taylor Kim", "Buyer, Sample Site", [["BUYER", s2.id]]],
     ["Morgan Diaz", "Purchasing Manager, Sample Site", [["LOCAL_PURCHASING_MGR", s2.id], ["SITE_PURCHASING_MGR", s2.id]]],
     ["Casey Nguyen", "Site Controller, Sample Site", [["SITE_CONTROLLER", s2.id]]],
@@ -166,6 +166,7 @@ async function main() {
     ...gl["6320"],
     costCenter: "ADMIN",
     justification: "Outside counsel review of a customer terms dispute.",
+    confidential: true,
     lines: [{ qty: 1, uom: "LOT", description: "Legal review, fixed fee", unitPrice: 15000 }],
   });
   await requestInfo(u["Chris Patel"], legal.id, "Is the $15,000 the fixed-fee quote from November or the revised one? Please attach whichever applies.");
