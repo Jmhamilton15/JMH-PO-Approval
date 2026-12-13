@@ -1,7 +1,7 @@
 import { prisma } from "./db";
 import { roleLabel } from "./po-service";
 
-const esc = (v: unknown) => {
+export const esc = (v: unknown) => {
   const s = v === null || v === undefined ? "" : String(v);
   // Quote everything and neutralise spreadsheet formula injection.
   const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;

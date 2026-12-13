@@ -26,6 +26,9 @@ how the process would work. It runs on sample data with fictional people.
   The flag and explanation are shown to every approver and kept on the PO.
 - **New vendor flag.** A requester can enter a vendor that isn't set up yet; the PO is flagged NEW VENDOR for
   every approver, on the printout and in the CSV. Vendor approval and setup stay outside this app.
+- **Audit reports** (CSV, date filters): approval history, exceptions (splits, new vendors, change orders,
+  rejections, delegate approvals), user access list, access changes, DOA change history, and the full hash-chained
+  audit log. DOA Administrators record each quarterly access review, which saves a snapshot of all role holders.
 - **Attachments** such as quotes and specs, added when the requisition is raised or while it is pending
   (by the requester or the approver it is waiting on). Up to 10 MB per file; PDF, image, Office, CSV, text and
   e-mail files only. Files are always downloaded, never shown inline.

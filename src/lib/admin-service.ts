@@ -162,3 +162,14 @@ export async function reviewRoleChange(actor: Actor, id: string, approve: boolea
     });
   });
 }
+
+export async function attestAccessReview(actor: Actor, period: string, note: string) {
+  if (!isDoaAdmin(actor)) throw new Error("Only a DOA Administrator can record an access review");
+  if (!period.trim() || !note.trim()) throw new Error("Enter the period and the result");
+  return prisma.$transaction(async (tx) => {
+    const roles = await tx.roleAssignment.findMany({ include: { user: true, site: true }, orderBy: { userId: "asc" } });
+    const snapshot = roles.map((r) => ({ person: r.user.name, email: r.user.email, role: r.role, site: r.site?.code ?? null }));
+    const rev = await tx.accessReview.create({ data: { reviewerId: actor.id, reviewer: actor.name, period: period.trim(), note: note.trim(), snapshot } });
+    await audit(tx, { actorId: actor.id, actor: actor.name, entity: "AccessReview", entityId: rev.id, action: "ACCESS_REVIEW_COMPLETED", data: { period: period.trim(), note: note.trim(), roleHolders: snapshot.length } });
+  });
+}

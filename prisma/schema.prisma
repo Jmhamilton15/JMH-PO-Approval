@@ -252,3 +252,14 @@ model ChangeOrder {
 
   @@unique([poId, revision])
 }
+
+/// Quarterly user access review sign-off, with a snapshot of who held which role at that moment.
+model AccessReview {
+  id          String   @id @default(cuid())
+  reviewerId  String
+  reviewer    String
+  period      String
+  note        String
+  snapshot    Json
+  completedAt DateTime @default(now())
+}

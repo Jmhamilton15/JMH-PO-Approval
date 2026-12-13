@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { addPerson, createDelegation, proposeDoa, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
+import { addPerson, attestAccessReview, createDelegation, proposeDoa, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
 import { DoaConfig, SpendType } from "@/lib/doa";
 import { actOnPo, activeDoa, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
 import type { SplitCheck } from "@/lib/split";
@@ -210,4 +210,14 @@ export async function withdrawChangeAction(form: FormData) {
     redirect(`/po/${id}?error=${encodeURIComponent(msg(e))}`);
   }
   redirect(`/po/${id}?ok=Change withdrawn`);
+}
+
+export async function attestAccessReviewAction(form: FormData) {
+  const user = await requireUser();
+  try {
+    await attestAccessReview(user, s(form, "period"), s(form, "note"));
+  } catch (e) {
+    redirect(`/reports?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect("/reports?ok=Access review recorded");
 }
