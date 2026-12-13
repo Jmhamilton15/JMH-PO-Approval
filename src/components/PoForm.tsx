@@ -1,0 +1,130 @@
+"use client";
+
+import { useActionState, useMemo, useState } from "react";
+import { submitPoAction } from "@/app/actions";
+import { computeRoute, DoaConfig, ROLE_LABELS } from "@/lib/doa";
+
+interface Props {
+  defaultSiteId?: string;
+  sites: { id: string; code: string; name: string }[];
+  vendors: { id: string; label: string; isIntercompany: boolean }[];
+  gls: { id: string; label: string; spendType: "DIRECT" | "INDIRECT"; isLegal: boolean }[];
+  config: DoaConfig;
+}
+
+type Line = { qty: string; uom: string; partNo: string; description: string; unitPrice: string };
+const blank: Line = { qty: "1", uom: "EA", partNo: "", description: "", unitPrice: "" };
+const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+export default function PoForm({ defaultSiteId, sites, vendors, gls, config }: Props) {
+  const [state, action, pending] = useActionState(submitPoAction, undefined);
+  const [siteId, setSiteId] = useState(defaultSiteId ?? "");
+  const [vendorId, setVendorId] = useState("");
+  const [glId, setGlId] = useState("");
+  const [lines, setLines] = useState<Line[]>([{ ...blank }]);
+
+  const ext = (l: Line) => Math.round((Number(l.qty) || 0) * (Number(l.unitPrice) || 0) * 100) / 100;
+  const total = lines.reduce((s, l) => s + ext(l), 0);
+  const site = sites.find((s) => s.id === siteId);
+  const vendor = vendors.find((v) => v.id === vendorId);
+  const gl = gls.find((g) => g.id === glId);
+
+  const route = useMemo(
+    () =>
+      site && gl
+        ? computeRoute(config, {
+            spendType: gl.spendType,
+            amount: total,
+            siteCode: site.code,
+            isIntercompany: !!vendor?.isIntercompany,
+            isLegal: gl.isLegal,
+          })
+        : [],
+    [config, site, gl, vendor, total],
+  );
+
+  const setLine = (i: number, k: keyof Line, v: string) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+
+  return (
+    <form action={action}>
+      {state?.error && <div className="error">{state.error}</div>}
+      <input type="hidden" name="lines" value={JSON.stringify(lines)} />
+      <div className="card">
+        <h2>Header</h2>
+        <div className="row">
+          <label>Site
+            <select name="siteId" value={siteId} onChange={(e) => setSiteId(e.target.value)} required>
+              <option value="">Choose…</option>
+              {sites.map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
+            </select>
+          </label>
+          <label>Vendor
+            <select name="vendorId" value={vendorId} onChange={(e) => setVendorId(e.target.value)} required>
+              <option value="">Choose…</option>
+              {vendors.map((v) => <option key={v.id} value={v.id}>{v.label}{v.isIntercompany ? " (intercompany)" : ""}</option>)}
+            </select>
+          </label>
+          <label>GL account
+            <select name="glAccountId" value={glId} onChange={(e) => setGlId(e.target.value)} required>
+              <option value="">Choose…</option>
+              {gls.map((g) => <option key={g.id} value={g.id}>{g.label} ({g.spendType === "DIRECT" ? "direct" : "indirect"}{g.isLegal ? ", legal" : ""})</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="row">
+          <label>Cost center<input name="costCenter" required /></label>
+          <label>Project code {gl?.spendType === "DIRECT" ? "(same vendor + project are combined for approval)" : "(optional)"}<input name="projectCode" /></label>
+          <label>Material required by<input type="date" name="neededBy" /></label>
+        </div>
+        <div className="row">
+          <label>F.O.B. point<input name="fobPoint" /></label>
+          <label>Freight terms<input name="freightTerms" /></label>
+          <label>Payment terms<input name="paymentTerms" /></label>
+          <label>Ship via<input name="shipVia" /></label>
+          <label>Quotation no. and date<input name="quoteRef" /></label>
+        </div>
+        <label>Business justification<textarea name="justification" required /></label>
+      </div>
+
+      <div className="card">
+        <h2>Lines</h2>
+        <table className="grid">
+          <thead>
+            <tr><th>Qty</th><th>Unit</th><th>Part no.</th><th>Description</th><th className="num">Unit price</th><th className="num">Extended</th><th></th></tr>
+          </thead>
+          <tbody>
+            {lines.map((l, i) => (
+              <tr key={i}>
+                <td style={{ width: 80 }}><input type="number" step="any" min="0" value={l.qty} onChange={(e) => setLine(i, "qty", e.target.value)} /></td>
+                <td style={{ width: 70 }}><input value={l.uom} onChange={(e) => setLine(i, "uom", e.target.value)} /></td>
+                <td style={{ width: 120 }}><input value={l.partNo} onChange={(e) => setLine(i, "partNo", e.target.value)} /></td>
+                <td><input value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} /></td>
+                <td style={{ width: 120 }}><input type="number" step="any" min="0" value={l.unitPrice} onChange={(e) => setLine(i, "unitPrice", e.target.value)} /></td>
+                <td className="num" style={{ width: 120 }}>{money(ext(l))}</td>
+                <td style={{ width: 40 }}>{lines.length > 1 && <button type="button" className="secondary" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>×</button>}</td>
+              </tr>
+            ))}
+            <tr className="total"><td colSpan={5}>Total commitment</td><td className="num">{money(total)}</td><td></td></tr>
+          </tbody>
+        </table>
+        <p><button type="button" className="secondary" onClick={() => setLines((ls) => [...ls, { ...blank }])}>Add line</button></p>
+      </div>
+
+      <div className="card">
+        <h2>Approval route preview</h2>
+        {route.length ? (
+          <ol>
+            {route.map((s) => <li key={s.role}>{ROLE_LABELS[s.role]} <span className="muted">– {s.reason}</span></li>)}
+          </ol>
+        ) : (
+          <p className="muted">Choose a site and GL account to see who must approve.</p>
+        )}
+        <p className="muted">
+          The final route is set when you submit, using the active DOA. For direct material, other open POs to the same
+          vendor and project are added to the amount.
+        </p>
+      </div>
+      <button type="submit" disabled={pending}>{pending ? "Submitting…" : "Submit for approval"}</button>
+    </form>
+  );
+}

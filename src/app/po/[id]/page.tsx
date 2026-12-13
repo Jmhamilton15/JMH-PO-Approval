@@ -1,0 +1,143 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { dOnly, dt, fmtData, STATUS_CLASS, usd } from "@/lib/format";
+import { decisionFor, eligibleApprovers, relatedDirectPos, roleLabel } from "@/lib/po-service";
+import { requireUser } from "@/lib/session";
+import { actAction, cancelAction } from "@/app/actions";
+
+export default async function PoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const { id } = await params;
+  const { ok, error } = await searchParams;
+  const me = await requireUser();
+  const po = await prisma.purchaseOrder.findUnique({
+    where: { id },
+    include: {
+      site: true, vendor: true, glAccount: true, requester: true, doaVersion: true,
+      lines: { orderBy: { lineNo: "asc" } },
+      steps: { orderBy: { seq: "asc" }, include: { actedBy: true, onBehalfOf: true } },
+    },
+  });
+  if (!po) notFound();
+  const [{ decision }, eligible, related, events] = await Promise.all([
+    decisionFor(me.id, po.id),
+    eligibleApprovers(po.id),
+    po.spendType === "DIRECT" ? relatedDirectPos(prisma, { siteId: po.siteId, vendorId: po.vendorId, projectCode: po.projectCode, excludeId: po.id }) : [],
+    prisma.auditEvent.findMany({ where: { entity: "PurchaseOrder", entityId: po.id }, orderBy: { id: "asc" } }),
+  ]);
+  const aggregated = Number(po.routingAmount) !== Number(po.total);
+
+  return (
+    <>
+      {ok && <div className="ok">{ok}</div>}
+      {error && <div className="error">{error}</div>}
+      <h1>
+        {po.reqNumber} {po.poNumber && <>· {po.poNumber}</>} <span className={STATUS_CLASS[po.status]}>{po.status}</span>
+      </h1>
+      <div className="row">
+        <div className="card">
+          <h2>Details</h2>
+          <dl className="kv">
+            <dt>Site</dt><dd>{po.site.code} {po.site.name}</dd>
+            <dt>Vendor</dt><dd>{po.vendor.number} {po.vendor.name} {po.isIntercompany && <span className="tag blue">Intercompany</span>}</dd>
+            <dt>GL account</dt><dd>{po.glAccount.number} {po.glAccount.name}</dd>
+            <dt>Spend type</dt><dd>{po.spendType === "DIRECT" ? "Direct material" : "Indirect"} {po.isLegal && <span className="tag blue">Legal</span>}</dd>
+            <dt>Cost center</dt><dd>{po.costCenter}</dd>
+            <dt>Project</dt><dd>{po.projectCode ?? "—"}</dd>
+            <dt>Requester</dt><dd>{po.requester.name}</dd>
+            <dt>Submitted</dt><dd>{dt(po.submittedAt)}</dd>
+            <dt>Needed by</dt><dd>{dOnly(po.neededBy) || "—"}</dd>
+            <dt>Terms</dt><dd>{[po.paymentTerms, po.freightTerms, po.fobPoint && `FOB ${po.fobPoint}`].filter(Boolean).join(" · ") || "—"}</dd>
+            <dt>Quote</dt><dd>{po.quoteRef ?? "—"}</dd>
+            <dt>DOA version</dt><dd>v{po.doaVersion.versionNo}</dd>
+          </dl>
+          <p><strong>Justification:</strong> {po.justification}</p>
+          <div className="actions noprint">
+            <Link className="btn secondary" href={`/po/${po.id}/print`}>Printable PO</Link>
+            <a className="btn secondary" href={`/po/${po.id}/csv`}>CSV</a>
+          </div>
+        </div>
+        <div className="card">
+          <h2>Approval route</h2>
+          {aggregated && (
+            <div className="note">
+              Routed on {usd(po.routingAmount)}: this PO plus other open POs to the same vendor for project {po.projectCode}
+              {related.length > 0 && <> ({related.map((r) => r.reqNumber).join(", ")})</>}.
+            </div>
+          )}
+          <ol className="route">
+            {po.steps.map((s) => (
+              <li key={s.id} className={s.status}>
+                <span className="seq">{s.seq}</span>
+                <div>
+                  <strong>{roleLabel(s.role)}</strong> <span className={STATUS_CLASS[s.status]}>{s.status}</span>
+                  <div className="muted">{s.reason}</div>
+                  {s.actedBy && (
+                    <div>
+                      {s.status === "APPROVED" ? "Approved" : "Rejected"} by {s.actedBy.name}
+                      {s.onBehalfOf && <> on behalf of {s.onBehalfOf.name} (delegation)</>} · {dt(s.actedAt)}
+                      {s.comment && <div className="muted">“{s.comment}”</div>}
+                    </div>
+                  )}
+                  {s.status === "PENDING" && (
+                    <div className="muted">
+                      Can approve now: {eligible.length ? eligible.map((e) => (e.via ? `${e.name} (for ${e.via})` : e.name)).join(", ") : "nobody eligible; assign this role or a delegate"}
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+          {decision.ok ? (
+            <form action={actAction} className="noprint" style={{ marginTop: 12 }}>
+              <input type="hidden" name="poId" value={po.id} />
+              <label>Comment (required to reject)<textarea name="comment" /></label>
+              <div className="actions">
+                <button name="action" value="APPROVE">Approve{decision.onBehalfOfId ? " (as delegate)" : ""}</button>
+                <button name="action" value="REJECT" className="danger">Reject</button>
+              </div>
+            </form>
+          ) : (
+            po.status === "PENDING" && <p className="muted">You can't act on this step: {decision.reason}.</p>
+          )}
+          {po.status === "PENDING" && po.requesterId === me.id && (
+            <form action={cancelAction} className="noprint" style={{ marginTop: 12 }}>
+              <input type="hidden" name="poId" value={po.id} />
+              <input type="hidden" name="reason" value="Withdrawn by requester" />
+              <button className="secondary">Withdraw requisition</button>
+            </form>
+          )}
+        </div>
+      </div>
+      <div className="card">
+        <h2>Lines</h2>
+        <table className="grid">
+          <thead><tr><th>Line</th><th className="num">Qty</th><th>Unit</th><th>Part no.</th><th>Description</th><th className="num">Unit price</th><th className="num">Extended</th></tr></thead>
+          <tbody>
+            {po.lines.map((l) => (
+              <tr key={l.id}>
+                <td>{l.lineNo}</td><td className="num">{Number(l.qty)}</td><td>{l.uom}</td><td>{l.partNo}</td><td>{l.description}</td>
+                <td className="num">{usd(l.unitPrice)}</td><td className="num">{usd(l.extended)}</td>
+              </tr>
+            ))}
+            <tr className="total"><td colSpan={6}>Total commitment</td><td className="num">{usd(po.total)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div className="card">
+        <h2>Audit history</h2>
+        <table className="grid">
+          <thead><tr><th>#</th><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
+          <tbody>
+            {events.map((e) => (
+              <tr key={e.id}>
+                <td>{e.id}</td><td>{dt(e.at)}</td><td>{e.actor}</td><td>{e.action}</td>
+                <td><span className="muted">{fmtData(e.data)}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

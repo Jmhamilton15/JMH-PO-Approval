@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import { computeRoute, DoaConfig, FT_DOA_V5, validateConfig } from "./doa";
+import { canAct } from "./sod";
+
+const config: DoaConfig = {
+  ...FT_DOA_V5,
+  sites: {
+    ALL: { optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "REGIONAL_SCM"], limitOverrides: {} },
+    NONE: { optionalRoles: [], limitOverrides: {} },
+    STRICT: { optionalRoles: ["SITE_PURCHASING_MGR"], limitOverrides: { INDIRECT: { SITE_CONTROLLER: 5_000 } } },
+  },
+};
+
+const roles = (amount: number, spendType: "DIRECT" | "INDIRECT", extra: Partial<Parameters<typeof computeRoute>[1]> = {}) =>
+  computeRoute(config, { amount, spendType, siteCode: "ALL", isIntercompany: false, isLegal: false, ...extra }).map((s) => s.role);
+
+describe("direct material", () => {
+  it("matches the DOA's own $2M example", () => {
+    expect(roles(2_000_000, "DIRECT")).toEqual([
+      "BUYER", "LOCAL_PURCHASING_MGR", "SITE_CONTROLLER", "PLANT_GM", "REGIONAL_SCM",
+      "BU_CFO", "BU_PRESIDENT", "FT_CFO", "FT_PRESIDENT",
+    ]);
+  });
+  it("buyer alone up to $50k", () => {
+    expect(roles(50_000, "DIRECT")).toEqual(["BUYER"]);
+    expect(roles(50_000.01, "DIRECT")).toEqual(["BUYER", "LOCAL_PURCHASING_MGR"]);
+  });
+  it("shared limits: controller and GM both approve", () => {
+    expect(roles(200_000, "DIRECT", { siteCode: "NONE" })).toEqual(["BUYER", "SITE_CONTROLLER", "PLANT_GM"]);
+  });
+  it("over $10M adds the Board", () => {
+    const r = roles(12_000_000, "DIRECT");
+    expect(r.at(-1)).toBe("BOARD");
+    expect(r).toContain("ITT_CEO");
+  });
+  it("intercompany stops at the Plant GM", () => {
+    expect(roles(3_000_000, "DIRECT", { isIntercompany: true, siteCode: "NONE" })).toEqual(["BUYER", "SITE_CONTROLLER", "PLANT_GM"]);
+    expect(roles(30_000, "DIRECT", { isIntercompany: true })).toEqual(["BUYER"]);
+  });
+});
+
+describe("indirect", () => {
+  it("$6,007.44 MRO order goes to the site controller", () => {
+    expect(roles(6_007.44, "INDIRECT")).toEqual(["SITE_PURCHASING_MGR", "SITE_CONTROLLER"]);
+  });
+  it("$300k needs FT President", () => {
+    expect(roles(300_000, "INDIRECT", { siteCode: "NONE" })).toEqual([
+      "SITE_CONTROLLER", "PLANT_GM", "BU_CFO", "BU_PRESIDENT", "FT_CFO", "FT_PRESIDENT",
+    ]);
+  });
+  it("legal spend adds FT Legal", () => {
+    expect(roles(1_000, "INDIRECT", { isLegal: true })).toEqual(["SITE_PURCHASING_MGR", "FT_LEGAL"]);
+  });
+  it("stricter local limit pushes a $6k order to the GM", () => {
+    expect(roles(6_000, "INDIRECT", { siteCode: "STRICT" })).toEqual(["SITE_PURCHASING_MGR", "SITE_CONTROLLER", "PLANT_GM"]);
+  });
+});
+
+describe("config validation", () => {
+  it("rejects a local limit looser than FT's", () => {
+    const bad = { ...config, sites: { X: { optionalRoles: [], limitOverrides: { INDIRECT: { SITE_CONTROLLER: 50_000 } } } } };
+    expect(validateConfig(bad).length).toBe(1);
+    expect(validateConfig(config)).toEqual([]);
+  });
+});
+
+describe("segregation of duties", () => {
+  const assignments = [
+    { userId: "ctrl", role: "SITE_CONTROLLER", siteId: "s1" },
+    { userId: "cfo", role: "BU_CFO", siteId: null },
+  ];
+  const step = { role: "SITE_CONTROLLER", status: "PENDING", siteId: "s1", requesterId: "req", priorSignerIds: [] as string[] };
+  const today = new Date("2026-12-13T12:00:00Z");
+  const del = { delegatorId: "ctrl", delegateId: "deputy", startsOn: new Date("2026-12-10"), endsOn: new Date("2026-12-20"), revokedAt: null };
+
+  it("role holder can approve", () => expect(canAct("ctrl", step, assignments, [], today)).toEqual({ ok: true, onBehalfOfId: null }));
+  it("requester cannot approve own PO", () =>
+    expect(canAct("ctrl", { ...step, requesterId: "ctrl" }, assignments, [], today).ok).toBe(false));
+  it("one person cannot sign two levels", () =>
+    expect(canAct("ctrl", { ...step, priorSignerIds: ["ctrl"] }, assignments, [], today).ok).toBe(false));
+  it("wrong site is refused", () => expect(canAct("ctrl", { ...step, siteId: "s2" }, assignments, [], today).ok).toBe(false));
+  it("delegate acts on behalf within dates", () =>
+    expect(canAct("deputy", step, assignments, [del], today)).toEqual({ ok: true, onBehalfOfId: "ctrl" }));
+  it("expired or revoked delegation is refused", () => {
+    expect(canAct("deputy", step, assignments, [del], new Date("2026-12-21T12:00:00Z")).ok).toBe(false);
+    expect(canAct("deputy", step, assignments, [{ ...del, revokedAt: new Date() }], today).ok).toBe(false);
+  });
+  it("delegate who raised the PO cannot approve it", () =>
+    expect(canAct("deputy", { ...step, requesterId: "deputy" }, assignments, [del], today).ok).toBe(false));
+});

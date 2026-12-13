@@ -1,1 +1,90 @@
-# JMH-PO-Approval
+# PO Approval (prototype)
+
+A web prototype that replaces the Excel purchase requisition with an approval workflow routed by the
+Flow Technologies Delegation of Authority (DOA Matrix v5, 18 May 2026). Built to show IT and leadership
+how the process would work. It runs on sample data with fictional people.
+
+## What it does
+
+- **Requisition entry** based on the current "Requisition on Purchasing Department" form, plus GL account,
+  cost center and project code. Line totals and the PO total are always calculated by the server.
+- **DOA routing.** Direct or indirect is set by the GL account, never by the requester. A PO needs every role
+  whose limit is below the amount, plus every role at the first limit that covers it (shared limits all
+  approve). Over $10M adds the Board. Approvals are sequential, lowest level first.
+- **DOA special rules:** intercompany POs stop at the Plant / General Manager; legal spend adds FT Legal;
+  direct material POs to the same vendor for the same project are combined for routing.
+- **Per-site settings:** optional ("if applicable") roles per site, and stricter local limits. A local limit
+  can only be lower than the FT limit.
+- **Delegation** with named delegate, date range and reason, replacing the letter or e-mail the DOA requires.
+  Approvals made by a delegate are recorded as "X on behalf of Y".
+- **Printable PO** in the current form's layout with the full electronic approval record, and **CSV export**
+  of approved POs (one row per line) for keying or loading into the ERP.
+
+## SOX controls built in
+
+| Control | How the prototype enforces it |
+|---|---|
+| No self-approval | The requester cannot approve any level of their own PO, including as a delegate. |
+| Segregation of duties | One person can sign only one level of a PO. |
+| Authorisation limits | Route computed from the active DOA version at submission and stored with the PO. |
+| Classification | Spend type comes from the GL account, so the requester cannot pick the cheaper chain. |
+| Audit trail | Every action is logged. The database rejects UPDATE, DELETE and TRUNCATE on the log, and each event is SHA-256 hash-chained to the previous one. The Audit trail page verifies the chain. |
+| DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
+| Delegation evidence | Delegations are recorded with dates and reason, and can be revoked. |
+
+## What production would still need
+
+- Company sign-in (SSO, e.g. Microsoft Entra ID) instead of the demo role switcher, and role assignments fed from HR / org data.
+- IT general controls: an IT owner, access reviews, change management on the code, backups, environment separation.
+- ERP integration (or confirmation that SAP ONE workflow covers the site), vendor and GL master data from the ERP.
+- E-mail notifications and reminders, attachments (quotes), and PO change orders (re-approval on increase).
+- Admin screens for users, roles, vendors and GL accounts (seeded data only today).
+
+## Run it locally
+
+Needs Node 20+ and PostgreSQL.
+
+```bash
+cp .env.example .env          # set DATABASE_URL to an empty Postgres database
+npm install
+npm run db:push               # create tables, sequences and the audit-log guard
+npm run db:seed               # load demo sites, people, GL accounts and sample POs
+npm run dev                   # http://localhost:3000
+npm test                      # DOA routing and segregation-of-duties tests
+```
+
+`npm run db:reset` drops and reloads the demo database. Only point it at a throwaway database.
+
+## Host it for a demo
+
+Any Node host with a managed Postgres works (for example Render, Railway, or Vercel with Neon). Set
+`DATABASE_URL`, use `npm run build` as the build command and `npm start` to run, then run
+`npm run db:push && npm run db:seed` once against the hosted database.
+
+## Demo walkthrough
+
+Use **Acting as** in the header to switch people.
+
+1. **Jordan Lee** (Site Controller, Seneca Falls): the Fastenal hydraulic oil order ($6,007.44) is waiting.
+   Approve it and it gets a PO number. The Excel version of this order showed $6,006.14; the app computes $6,007.44.
+2. **Pat Morgan**: raise a new requisition and watch the route preview change as the amount and GL account change.
+3. **Dana Brooks** (Buyer): open the intercompany PO you raised and see that you cannot approve it.
+4. **Riley Chen**'s second steel order at the sample site is routed on $110,000, the total with the first order on the same project.
+5. **Jordan Lee** proposes a DOA change on the DOA matrix page, then **Emerson Clark** approves it.
+6. **Audit trail** shows every step and confirms the hash chain is intact.
+
+## Assumptions to confirm
+
+- Site 3100 is Seneca Falls and uses a Site Purchasing Manager but no Local Purchasing Manager or Regional Supply Chain Manager.
+- The Board step is not added for intercompany POs (the intercompany footnote caps approval at the Plant GM).
+- Approvals are sequential, lowest limit first. Roles that share a limit approve one after the other.
+- POs under an approved capital PAR are out of scope for this version.
+
+## Project layout
+
+- `src/lib/doa.ts` – DOA matrix and routing engine (pure, unit tested)
+- `src/lib/sod.ts` – who may act on a step (self-approval, one signature per person, delegation)
+- `src/lib/po-service.ts` – submit, approve, reject, withdraw
+- `src/lib/admin-service.ts` – DOA change control and delegations
+- `src/lib/audit.ts` – hash-chained audit log
+- `prisma/schema.prisma`, `prisma/setup.sql`, `prisma/seed.ts` – database and demo data
