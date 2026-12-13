@@ -34,7 +34,7 @@ function PoTable({ rows, empty }: { rows: Row[]; empty: string }) {
               <td>{p.spendType === "DIRECT" ? "Direct" : "Indirect"}{p.isIntercompany ? " (IC)" : ""}</td>
               <td>{p.requester.name}</td>
               <td className="num">{usd(p.total)}</td>
-              <td><span className={STATUS_CLASS[p.status]}>{p.status}</span></td>
+              <td><span className={STATUS_CLASS[p.status]}>{p.status}</span>{p.splitFlagged && <> <span className="tag red">SPLIT?</span></>}</td>
               <td>{cur ? roleLabel(cur.role) : ""}</td>
               <td>{dt(p.submittedAt)}</td>
             </tr>

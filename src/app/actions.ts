@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { addPerson, createDelegation, proposeDoa, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
 import { DoaConfig, SpendType } from "@/lib/doa";
-import { actOnPo, activeDoa, addAttachments, cancelPo, LineInput, requestChange, submitPo, withdrawChange } from "@/lib/po-service";
+import { actOnPo, activeDoa, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
+import type { SplitCheck } from "@/lib/split";
 import { fromFormData } from "@/lib/attachments";
 import { requireUser } from "@/lib/session";
 
@@ -17,7 +18,7 @@ export async function switchUser(form: FormData) {
   redirect(s(form, "back") || "/");
 }
 
-export async function submitPoAction(_prev: { error?: string } | undefined, form: FormData) {
+export async function submitPoAction(_prev: { error?: string; split?: SplitCheck } | undefined, form: FormData) {
   const user = await requireUser();
   const lines: LineInput[] = JSON.parse(s(form, "lines") || "[]");
   let id: string;
@@ -35,10 +36,12 @@ export async function submitPoAction(_prev: { error?: string } | undefined, form
       shipVia: s(form, "shipVia"),
       quoteRef: s(form, "quoteRef"),
       neededBy: s(form, "neededBy"),
+      splitReason: s(form, "splitReason"),
       lines: lines.map((l) => ({ ...l, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })),
     }, await fromFormData(form));
     id = po.id;
   } catch (e) {
+    if (e instanceof SplitReasonRequired) return { error: e.message, split: e.detail };
     return { error: msg(e) };
   }
   redirect(`/po/${id}?ok=Submitted`);

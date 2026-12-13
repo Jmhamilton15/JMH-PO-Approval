@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { startTransition, useActionState, useMemo, useState } from "react";
 import { submitPoAction } from "@/app/actions";
 import { computeRoute, DoaConfig, ROLE_LABELS } from "@/lib/doa";
 
@@ -46,7 +46,14 @@ export default function PoForm({ defaultSiteId, sites, vendors, gls, config }: P
   const setLine = (i: number, k: keyof Line, v: string) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
 
   return (
-    <form action={action}>
+    // Submitted by hand so React does not clear the fields when the server sends back an error.
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        startTransition(() => action(data));
+      }}
+    >
       {state?.error && <div className="error">{state.error}</div>}
       <input type="hidden" name="lines" value={JSON.stringify(lines)} />
       <div className="card">
@@ -132,6 +139,19 @@ export default function PoForm({ defaultSiteId, sites, vendors, gls, config }: P
           vendor and project are added to the amount.
         </p>
       </div>
+      {state?.split && (
+        <div className="card" style={{ borderColor: "#dc2626" }}>
+          <h2 style={{ color: "#991b1b" }}>Possible split purchase</h2>
+          <p>
+            In the last 30 days this vendor also has {state.split.others.map((o) => `${o.reqNumber} (${money(o.total)})`).join(", ")} at this site.
+            Together that is {money(state.split.combinedAmount)}, which would need {ROLE_LABELS[state.split.combinedFinalRole]} instead of{" "}
+            {ROLE_LABELS[state.split.aloneFinalRole]}.
+          </p>
+          <label>Why are these separate purchases? (required, shown to every approver)
+            <textarea name="splitReason" required />
+          </label>
+        </div>
+      )}
       <button type="submit" disabled={pending}>{pending ? "Submitting…" : "Submit for approval"}</button>
     </form>
   );

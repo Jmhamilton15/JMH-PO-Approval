@@ -213,6 +213,7 @@ async function main() {
     glAccountId: gl["6110"].id,
     costCenter: "2 SHOP",
     justification: "Shop vacuum.",
+    splitReason: "Unrelated to the oil and press repair orders; separate need from a different area.",
     lines: [{ qty: 1, uom: "EA", description: "Shop vacuum, 16 gallon", unitPrice: 1850 }],
   });
   await actOnPo(u["Chris Patel"], rejected.id, "REJECT", "Use the vacuum on the MRO blanket order instead");

@@ -4,6 +4,7 @@ import { prisma, Tx } from "./db";
 import { computeRoute, DoaConfig, ROLE_LABELS, SpendType, toCents } from "./doa";
 import { canAct } from "./sod";
 import { attachmentProblems, storeAttachments, UploadFile } from "./attachments";
+import { detectSplit, SPLIT_WINDOW_DAYS, SplitCheck } from "./split";
 import { isPureReduction, linesTotal, sameLines, SimpleLine } from "./change";
 
 type Actor = { id: string; name: string };
@@ -57,7 +58,16 @@ export interface PoInput {
   shipVia?: string;
   quoteRef?: string;
   neededBy?: string;
+  /** Requester's explanation when the PO is flagged as a possible split purchase. */
+  splitReason?: string;
   lines: LineInput[];
+}
+
+/** Thrown when a possible split needs the requester's explanation before submission. */
+export class SplitReasonRequired extends Error {
+  constructor(public detail: SplitCheck) {
+    super("This looks like it could be a split purchase. Explain why these POs are separate.");
+  }
 }
 
 export function validatePoInput(input: PoInput): string[] {
@@ -98,13 +108,23 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
     const related = spendType === "DIRECT" ? await relatedDirectPos(tx, { siteId: site.id, vendorId: vendor.id, projectCode }) : [];
     const routingAmount = toCents(total + related.reduce((s, r) => s + Number(r.total), 0)) / 100;
 
-    const route = computeRoute(doa.config, {
-      spendType,
-      amount: routingAmount,
-      siteCode: site.code,
-      isIntercompany: vendor.isIntercompany,
-      isLegal: gl.isLegal,
+    const routeInput = { spendType, amount: routingAmount, siteCode: site.code, isIntercompany: vendor.isIntercompany, isLegal: gl.isLegal };
+    const route = computeRoute(doa.config, routeInput);
+
+    const recent = await tx.purchaseOrder.findMany({
+      where: {
+        siteId: site.id,
+        vendorId: vendor.id,
+        spendType,
+        status: { in: ["PENDING", "APPROVED"] },
+        submittedAt: { gte: new Date(Date.now() - SPLIT_WINDOW_DAYS * 86_400_000) },
+        id: { notIn: related.map((r) => r.id) },
+      },
+      select: { reqNumber: true, total: true },
     });
+    const split = detectSplit(doa.config, routeInput, recent.map((p) => ({ reqNumber: p.reqNumber, total: Number(p.total) })));
+    const splitReason = input.splitReason?.trim() || null;
+    if (split && !splitReason) throw new SplitReasonRequired(split);
     if (!route.length) throw new Error("The DOA produced no approvers for this PO. Check the DOA settings for this site.");
 
     const [{ nextval }] = await tx.$queryRaw<{ nextval: bigint }[]>`SELECT nextval('req_seq')`;
@@ -133,6 +153,9 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         routingAmount: new Prisma.Decimal(routingAmount.toFixed(2)),
         status: "PENDING",
         doaVersionId: doa.id,
+        splitFlagged: !!split,
+        splitDetail: split ? (split as object) : undefined,
+        splitReason: split ? splitReason : null,
         lines: {
           create: input.lines.map((l, i) => ({
             lineNo: (i + 1) * 10,
@@ -174,6 +197,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         legal: gl.isLegal,
         doaVersion: doa.versionNo,
         route: route.map((s) => s.role),
+        possibleSplit: split ? { with: split.others.map((o) => o.reqNumber), combinedAmount: split.combinedAmount, reason: splitReason } : null,
       },
     });
     await storeAttachments(tx, actor, po.id, reqNumber, files);

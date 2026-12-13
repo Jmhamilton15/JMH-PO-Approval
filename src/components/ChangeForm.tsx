@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { startTransition, useActionState, useMemo, useState } from "react";
 import { requestChangeAction } from "@/app/actions";
 import { isPureReduction, linesTotal } from "@/lib/change";
 import { computeRoute, DoaConfig, ROLE_LABELS, SpendType } from "@/lib/doa";
@@ -32,7 +32,14 @@ export default function ChangeForm(props: {
   const diff = total - props.oldTotal;
 
   return (
-    <form action={action}>
+    // Submitted by hand so React does not clear the fields when the server sends back an error.
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        startTransition(() => action(data));
+      }}
+    >
       {state?.error && <div className="error">{state.error}</div>}
       <input type="hidden" name="poId" value={props.poId} />
       <input type="hidden" name="lines" value={JSON.stringify(lines)} />

@@ -21,6 +21,9 @@ how the process would work. It runs on sample data with fictional people.
   removes lines at approved prices applies immediately and is logged. Anything else (increase, price change, new
   or swapped item) re-routes through the DOA at the new total, and the PO keeps its approved terms until then.
   The PO number gains a revision (rev 1, rev 2...), and before and after lines are kept for every change.
+- **Split-purchase check.** When other POs to the same vendor at the same site in the last 30 days would,
+  together, need a higher approver than the new PO alone, the requester must explain why they are separate.
+  The flag and explanation are shown to every approver and kept on the PO.
 - **Attachments** such as quotes and specs, added when the requisition is raised or while it is pending
   (by the requester or the approver it is waiting on). Up to 10 MB per file; PDF, image, Office, CSV, text and
   e-mail files only. Files are always downloaded, never shown inline.
@@ -39,6 +42,7 @@ how the process would work. It runs on sample data with fictional people.
 | DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
 | Access changes | Granting or removing an approval role is requested by one DOA Administrator and applied only after a different one approves. Neither can be the person whose access changes. Full history kept. |
 | Change control on POs | Increases re-route at the full new total, so a PO can't be approved low and raised later. The person who raised a change can't approve it. |
+| Split purchases | Likely splits are flagged at submission, need a written reason, and are visible to approvers and in the audit log. |
 | Supporting evidence | Attachments cannot be changed or deleted (database trigger), and each file's SHA-256 fingerprint is in the audit log. |
 | Delegation evidence | Delegations are recorded with dates and reason, and can be revoked. |
 

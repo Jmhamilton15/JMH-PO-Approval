@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { dOnly, dt, fmtData, STATUS_CLASS, usd } from "@/lib/format";
 import { canRequestChange, decisionFor, eligibleApprovers, relatedDirectPos, roleLabel } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
+import type { SplitCheck } from "@/lib/split";
 import { actAction, addAttachmentsAction, cancelAction, withdrawChangeAction } from "@/app/actions";
 
 export default async function PoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -45,6 +46,16 @@ export default async function PoPage({ params, searchParams }: { params: Promise
         <span className={STATUS_CLASS[po.status]}>{po.status}</span>
         {pendingChange && <> <span className="tag amber">CHANGE PENDING</span></>}
       </h1>
+      {po.splitFlagged && (() => {
+        const d = po.splitDetail as unknown as SplitCheck;
+        return (
+          <div className="error">
+            <strong>Possible split purchase.</strong> Same vendor in the last 30 days: {d.others.map((o) => `${o.reqNumber} (${usd(o.total)})`).join(", ")}.
+            Combined {usd(d.combinedAmount)} would need {roleLabel(d.combinedFinalRole)}; this PO alone needs {roleLabel(d.aloneFinalRole)}.
+            <div>Requester&apos;s explanation: “{po.splitReason}”</div>
+          </div>
+        );
+      })()}
       {pendingChange && (
         <div className="note">
           Change order rev {pendingChange.revision} from {pendingChange.requester.name} ({usd(pendingChange.oldTotal)} → {usd(pendingChange.newTotal)})

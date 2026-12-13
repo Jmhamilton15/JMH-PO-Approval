@@ -121,6 +121,10 @@ model PurchaseOrder {
   attachments    Attachment[]
   revision       Int            @default(0)
   changeOrders   ChangeOrder[]
+  /// Possible split purchase: other recent POs to the same vendor that together need a higher approver.
+  splitFlagged   Boolean        @default(false)
+  splitDetail    Json?
+  splitReason    String?
 }
 
 model PoLine {

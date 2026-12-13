@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { detectSplit } from "./split";
 import { isPureReduction, sameLines } from "./change";
 import { attachmentProblems } from "./attachments";
 import { roleChangeProblems } from "./admin-service";
@@ -124,4 +125,17 @@ describe("change order rules", () => {
   it("swapping an item is not, even if cheaper", () => expect(isPureReduction([oil], [{ ...kit }])).toBe(false));
   it("increase is not", () => expect(isPureReduction([oil], [{ ...oil, qty: 3 }])).toBe(false));
   it("detects no change", () => expect(sameLines([oil, kit], [kit, oil])).toBe(true));
+});
+
+describe("split purchase detection", () => {
+  const input = { spendType: "INDIRECT" as const, amount: 9_000, siteCode: "NONE", isIntercompany: false, isLegal: false };
+  it("flags two POs that together exceed the controller limit", () => {
+    const r = detectSplit(config, input, [{ reqNumber: "A", total: 9_000 }]);
+    expect(r?.combinedAmount).toBe(18_000);
+    expect(r?.aloneFinalRole).toBe("SITE_CONTROLLER");
+    expect(r?.combinedFinalRole).toBe("PLANT_GM");
+  });
+  it("ignores small repeat buys that stay in the same band", () =>
+    expect(detectSplit(config, { ...input, amount: 3_000 }, [{ reqNumber: "A", total: 2_000 }])).toBeNull());
+  it("no others, no flag", () => expect(detectSplit(config, input, [])).toBeNull());
 });
