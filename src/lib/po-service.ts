@@ -48,7 +48,12 @@ export interface LineInput {
 export interface PoInput {
   siteId: string;
   vendorId: string;
-  glAccountId: string;
+  /** Free text: sites do not share a chart of accounts. */
+  glAccount: string;
+  /** Chosen by the requester; the first approver confirms or changes it. */
+  spendType: string;
+  /** Legal services, which also need FT Legal. */
+  isLegal?: boolean;
   costCenter: string;
   projectCode?: string;
   justification: string;
@@ -77,7 +82,8 @@ export function validatePoInput(input: PoInput): string[] {
   if (!input.siteId) errs.push("Site is required");
   if (!input.vendorId) errs.push("Vendor is required");
   if (input.vendorId === "NEW" && !input.newVendorName?.trim()) errs.push("Enter the new vendor's name");
-  if (!input.glAccountId) errs.push("GL account is required");
+  if (!input.glAccount?.trim()) errs.push("GL account is required");
+  if (input.spendType !== "DIRECT" && input.spendType !== "INDIRECT") errs.push("Choose direct material or indirect");
   if (!input.costCenter?.trim()) errs.push("Cost center is required");
   if (!input.justification?.trim()) errs.push("Business justification is required");
   if (!input.lines.length) errs.push("Add at least one line");
@@ -98,22 +104,22 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
   if (errs.length) throw new Error(errs.join(". "));
 
   return prisma.$transaction(async (tx) => {
-    const [site, vendor, gl, doa] = await Promise.all([
+    const [site, vendor, doa] = await Promise.all([
       tx.site.findUniqueOrThrow({ where: { id: input.siteId } }),
       input.vendorId === "NEW"
         ? tx.vendor.create({ data: { number: `NEW-${Date.now().toString(36).toUpperCase()}`, name: input.newVendorName!.trim(), isNew: true } })
         : tx.vendor.findUniqueOrThrow({ where: { id: input.vendorId } }),
-      tx.glAccount.findUniqueOrThrow({ where: { id: input.glAccountId } }),
       activeDoa(tx),
     ]);
-    const spendType = gl.spendType as SpendType;
+    const spendType = input.spendType as SpendType;
+    const isLegal = !!input.isLegal;
     const projectCode = input.projectCode?.trim() || null;
     const total = toCents(input.lines.reduce((s, l) => s + lineExtended(l), 0)) / 100;
 
     const related = spendType === "DIRECT" ? await relatedDirectPos(tx, { siteId: site.id, vendorId: vendor.id, projectCode }) : [];
     const routingAmount = toCents(total + related.reduce((s, r) => s + Number(r.total), 0)) / 100;
 
-    const routeInput = { spendType, amount: routingAmount, siteCode: site.code, isIntercompany: vendor.isIntercompany, isLegal: gl.isLegal };
+    const routeInput = { spendType, amount: routingAmount, siteCode: site.code, isIntercompany: vendor.isIntercompany, isLegal };
     const route = computeRoute(doa.config, routeInput);
 
     const recent = await tx.purchaseOrder.findMany({
@@ -141,10 +147,12 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         siteId: site.id,
         requesterId: actor.id,
         vendorId: vendor.id,
-        glAccountId: gl.id,
+        glAccount: input.glAccount.trim(),
         spendType,
+        requestedSpendType: spendType,
         isIntercompany: vendor.isIntercompany,
-        isLegal: gl.isLegal,
+        isLegal,
+        requestedLegal: isLegal,
         costCenter: input.costCenter.trim(),
         projectCode,
         justification: input.justification.trim(),
@@ -197,10 +205,10 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         routingAmount,
         aggregatedWith: related.map((r) => r.reqNumber),
         spendType,
-        glAccount: gl.number,
+        glAccount: input.glAccount.trim(),
         vendor: vendor.number,
         intercompany: vendor.isIntercompany,
-        legal: gl.isLegal,
+        legal: isLegal,
         doaVersion: doa.versionNo,
         route: route.map((s) => s.role),
         newVendor: vendor.isNew ? vendor.name : null,
@@ -265,6 +273,10 @@ export async function actOnPo(actor: Actor, poId: string, action: "APPROVE" | "R
     if (updated.count !== 1) throw new Error("This step was already acted on. Refresh the page.");
 
     const po = await loadPoForAction(tx, poId);
+    const confirms = action === "APPROVE" && step.revision === 0 && !po.classificationConfirmedAt;
+    if (confirms) {
+      await tx.purchaseOrder.update({ where: { id: poId }, data: { classificationConfirmedById: actor.id, classificationConfirmedAt: new Date() } });
+    }
     if (step.revision > 0) {
       await finishChangeStep(tx, actor, po, step, action, decision.onBehalfOfId, comment);
       return;
@@ -294,7 +306,10 @@ export async function actOnPo(actor: Actor, poId: string, action: "APPROVE" | "R
       entity: "PurchaseOrder",
       entityId: poId,
       action: action === "APPROVE" ? "STEP_APPROVED" : "STEP_REJECTED",
-      data: { reqNumber: po.reqNumber, step: step.seq, role: step.role, onBehalfOf: onBehalfName, comment: comment.trim() || null },
+      data: {
+        reqNumber: po.reqNumber, step: step.seq, role: step.role, onBehalfOf: onBehalfName, comment: comment.trim() || null,
+        ...(confirms ? { confirmedClassification: { spendType: po.spendType, legal: po.isLegal } } : {}),
+      },
     });
     if (poNumber) {
       await audit(tx, { actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: poId, action: "PO_APPROVED", data: { reqNumber: po.reqNumber, poNumber } });
@@ -310,6 +325,71 @@ export async function cancelPo(actor: Actor, poId: string, reason: string) {
     await tx.approvalStep.updateMany({ where: { poId, status: { in: ["PENDING", "WAITING"] } }, data: { status: "SKIPPED" } });
     await tx.purchaseOrder.update({ where: { id: poId }, data: { status: "CANCELLED", closedAt: new Date() } });
     await audit(tx, { actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: poId, action: "WITHDRAWN", data: { reqNumber: po.reqNumber, reason } });
+  });
+}
+
+/** The first approver confirms the requester's direct/indirect and legal choice. Later approvers don't. */
+export function needsClassificationCheck(po: { classificationConfirmedAt: Date | null }, step: { revision: number } | null) {
+  return !!step && step.revision === 0 && !po.classificationConfirmedAt;
+}
+
+/**
+ * The first approver changes the requester's classification instead of approving. The open route is
+ * set aside and the PO re-routes from the start under the other DOA. The change counts as the
+ * classification check, so later approvers are not asked again.
+ */
+export async function reclassifyPo(actor: Actor, poId: string, input: { spendType: string; isLegal: boolean; comment: string }) {
+  if (input.spendType !== "DIRECT" && input.spendType !== "INDIRECT") throw new Error("Choose direct material or indirect");
+  if (!input.comment.trim()) throw new Error("Say why the classification is changing");
+  return prisma.$transaction(async (tx) => {
+    const { step, decision } = await decisionFor(actor.id, poId, tx);
+    if (!step || !decision.ok) throw new Error(decision.ok ? "Nothing to approve" : decision.reason);
+    const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { site: true, steps: true } });
+    if (!needsClassificationCheck(po, step)) throw new Error("The classification was already confirmed");
+    const spendType = input.spendType as SpendType;
+    if (spendType === po.spendType && input.isLegal === po.isLegal) throw new Error("Nothing changed. Approve to confirm the classification as it is.");
+
+    const updated = await tx.approvalStep.updateMany({
+      where: { id: step.id, status: "PENDING" },
+      data: { status: "SKIPPED", actedById: actor.id, onBehalfOfId: decision.onBehalfOfId, actedAt: new Date(), comment: `Reclassified: ${input.comment.trim()}` },
+    });
+    if (updated.count !== 1) throw new Error("This step was already acted on. Refresh the page.");
+    await tx.approvalStep.updateMany({ where: { poId, revision: 0, status: "WAITING" }, data: { status: "SKIPPED" } });
+
+    const doa = await activeDoa(tx);
+    const total = Number(po.total);
+    const related = spendType === "DIRECT"
+      ? await relatedDirectPos(tx, { siteId: po.siteId, vendorId: po.vendorId, projectCode: po.projectCode, excludeId: po.id })
+      : [];
+    const routingAmount = toCents(total + related.reduce((sum, r) => sum + Number(r.total), 0)) / 100;
+    const route = computeRoute(doa.config, { spendType, amount: routingAmount, siteCode: po.site.code, isIntercompany: po.isIntercompany, isLegal: input.isLegal });
+    if (!route.length) throw new Error("The DOA produced no approvers for this PO. Check the DOA settings for this site.");
+    const start = Math.max(0, ...po.steps.map((x) => x.seq));
+    await tx.approvalStep.createMany({
+      data: route.map((x, i) => ({
+        poId, seq: start + i + 1, revision: 0, role: x.role,
+        limit: x.limit === null ? null : new Prisma.Decimal(x.limit),
+        reason: `Reclassified as ${spendType === "DIRECT" ? "direct material" : "indirect"}: ${x.reason.charAt(0).toLowerCase()}${x.reason.slice(1)}`,
+        status: i === 0 ? "PENDING" : "WAITING",
+      })),
+    });
+    await tx.purchaseOrder.update({
+      where: { id: poId },
+      data: {
+        spendType, isLegal: input.isLegal, doaVersionId: doa.id,
+        routingAmount: new Prisma.Decimal(routingAmount.toFixed(2)),
+        classificationChanged: true, classificationConfirmedById: actor.id, classificationConfirmedAt: new Date(),
+      },
+    });
+    const onBehalf = decision.onBehalfOfId ? (await tx.user.findUnique({ where: { id: decision.onBehalfOfId } }))?.name ?? null : null;
+    await audit(tx, {
+      actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: poId, action: "RECLASSIFIED",
+      data: {
+        reqNumber: po.reqNumber, step: step.seq, role: step.role, onBehalfOf: onBehalf, comment: input.comment.trim(),
+        from: { spendType: po.spendType, legal: po.isLegal }, to: { spendType, legal: input.isLegal },
+        routingAmount, aggregatedWith: related.map((r) => r.reqNumber), doaVersion: doa.versionNo, route: route.map((x) => x.role),
+      },
+    });
   });
 }
 
@@ -426,7 +506,7 @@ export async function canRequestChange(userId: string, po: { requesterId: string
 export async function requestChange(actor: Actor, poId: string, input: { reason: string; lines: LineInput[] }, files: UploadFile[] = []) {
   if (!input.reason.trim()) throw new Error("Give a reason for the change");
   const errs = [
-    ...validatePoInput({ siteId: "x", vendorId: "x", glAccountId: "x", costCenter: "x", justification: "x", lines: input.lines }),
+    ...validatePoInput({ siteId: "x", vendorId: "x", glAccount: "x", spendType: "DIRECT", costCenter: "x", justification: "x", lines: input.lines }),
     ...attachmentProblems(files),
   ];
   if (errs.length) throw new Error(errs.join(". "));
@@ -434,7 +514,7 @@ export async function requestChange(actor: Actor, poId: string, input: { reason:
   return prisma.$transaction(async (tx) => {
     const po = await tx.purchaseOrder.findUniqueOrThrow({
       where: { id: poId },
-      include: { site: true, vendor: true, glAccount: true, lines: { orderBy: { lineNo: "asc" } }, steps: true },
+      include: { site: true, vendor: true, lines: { orderBy: { lineNo: "asc" } }, steps: true },
     });
     if (!(await canRequestChange(actor.id, po))) throw new Error("Only the requester or a site buyer can change an approved PO");
     if (await tx.changeOrder.findFirst({ where: { poId, status: "PENDING" } })) throw new Error("A change to this PO is already waiting for approval");

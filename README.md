@@ -7,8 +7,10 @@ how the process would work. It runs on sample data with fictional people.
 ## What it does
 
 - **Requisition entry** based on the current "Requisition on Purchasing Department" form, plus GL account,
-  cost center and project code. Line totals and the PO total are always calculated by the server.
-- **DOA routing.** Direct or indirect is set by the GL account, never by the requester. A PO needs every role
+  cost center (both free text, since sites don't share a chart of accounts) and project code. Line totals and the PO total are always calculated by the server.
+- **DOA routing.** The requester picks direct material or indirect (and ticks legal services
+  when it applies). The first approver must confirm that choice; if they change it, the PO re-routes under the
+  other DOA and the change is logged. A PO needs every role
   whose limit is below the amount, plus every role at the first limit that covers it (shared limits all
   approve). Over $10M adds the Board. Approvals are sequential, lowest level first.
 - **DOA special rules:** intercompany POs stop at the Plant / General Manager; legal spend adds FT Legal;
@@ -48,7 +50,7 @@ how the process would work. It runs on sample data with fictional people.
 | No self-approval | The requester cannot approve any level of their own PO, including as a delegate. |
 | Segregation of duties | One person can sign only one level of a PO. |
 | Authorisation limits | Route computed from the active DOA version at submission and stored with the PO. |
-| Classification | Spend type comes from the GL account, so the requester cannot pick the cheaper chain. |
+| Classification | The requester picks direct or indirect; the first approver confirms or changes it (with a reason), and the "Direct material classification review" report lists every direct or reclassified PO for periodic review. |
 | Audit trail | Every action is logged. The database rejects UPDATE, DELETE and TRUNCATE on the log, and each event is SHA-256 hash-chained to the previous one. The Audit trail page verifies the chain. |
 | DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
 | Access changes | Granting or removing an approval role is requested by one DOA Administrator and applied only after a different one approves. Neither can be the person whose access changes. Full history kept. |
@@ -61,10 +63,10 @@ how the process would work. It runs on sample data with fictional people.
 
 - Company sign-in (SSO, e.g. Microsoft Entra ID) instead of the demo role switcher, and role assignments fed from HR / org data.
 - IT general controls: an IT owner, access reviews, change management on the code, backups, environment separation.
-- ERP integration (or confirmation that SAP ONE workflow covers the site), vendor and GL master data from the ERP.
+- ERP integration (or confirmation that SAP ONE workflow covers the site), and vendor master data from the ERP.
 - Attachments in object storage (e.g. S3 or Azure Blob) instead of the database, with virus scanning.
 - E-mail notifications and reminders (re-approval on increase).
-- Admin screens for vendors and GL accounts (seeded data only today), and a periodic access review report.
+- An admin screen for vendors (seeded data only today).
 
 ## Run it locally
 
@@ -74,7 +76,7 @@ Needs Node 20+ and PostgreSQL.
 cp .env.example .env          # set DATABASE_URL to an empty Postgres database
 npm install
 npm run db:push               # create tables, sequences and the audit-log guard
-npm run db:seed               # load demo sites, people, GL accounts and sample POs
+npm run db:seed               # load demo sites, people, vendors and sample POs
 npm run dev                   # http://localhost:3000
 npm test                      # DOA routing and segregation-of-duties tests
 ```
@@ -113,7 +115,7 @@ Use **Acting as** in the header to switch people.
 
 1. **Jordan Lee** (Site Controller, Seneca Falls): the Fastenal hydraulic oil order ($6,007.44) is waiting.
    Approve it and it gets a PO number. The Excel version of this order showed $6,006.14; the app computes $6,007.44.
-2. **Pat Morgan**: raise a new requisition and watch the route preview change as the amount and GL account change.
+2. **Pat Morgan**: raise a new requisition and watch the route preview change as the amount and type of purchase change.
 3. **Dana Brooks** (Buyer): open the intercompany PO you raised and see that you cannot approve it.
 4. **Riley Chen**'s second steel order at the sample site is routed on $110,000, the total with the first order on the same project.
 5. **Jordan Lee** proposes a DOA change on the DOA matrix page, then **Emerson Clark** approves it.

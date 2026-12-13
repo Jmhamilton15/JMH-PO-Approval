@@ -75,7 +75,15 @@ export async function notifyLatest(poId: string) {
     case "SUBMITTED":
     case "STEP_APPROVED":
     case "CHANGE_REQUESTED":
-    case "CHANGE_STEP_APPROVED": {
+    case "CHANGE_STEP_APPROVED":
+    case "RECLASSIFIED": {
+      if (ev.action === "RECLASSIFIED") {
+        const to = (data.to ?? {}) as { spendType?: string; legal?: boolean };
+        await queue([requester], {
+          kind: "RECLASSIFIED", poId, subject: `Reclassified: ${ref}`,
+          lines: [`${ev.actor} changed your requisition to ${to.spendType === "DIRECT" ? "direct material" : "indirect"}${to.legal ? " (legal)" : ""}. It now follows that approval route.`, `Reason: ${data.comment ?? ""}`, summary],
+        });
+      }
       if (!pending) break;
       const isChange = pending.revision > 0;
       const approvers = await currentApprovers(poId);
@@ -87,6 +95,9 @@ export async function notifyLatest(poId: string) {
             `${isChange ? `A change order (rev ${pending.revision}) needs` : "A purchase requisition needs"} your approval as ${role(pending.role)}${a.via ? ` on behalf of ${a.via}` : ""}.`,
             summary,
             isChange ? `Change: ${money(latestCo.oldTotal)} to ${money(latestCo.newTotal)}. Reason: ${latestCo.reason}` : `Justification: ${po.justification}`,
+            ...(!isChange && !po.classificationConfirmedAt
+              ? [`The requester classified this as ${po.spendType === "DIRECT" ? "direct material" : "indirect"}${po.isLegal ? " (legal)" : ""}. As first approver, please confirm or correct that.`]
+              : []),
             ...(po.splitFlagged ? ["Flagged as a possible split purchase. Check the requester's explanation."] : []),
             ...(po.newVendor ? ["Flagged as a new vendor that is not yet set up."] : []),
           ],

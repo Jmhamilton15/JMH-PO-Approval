@@ -12,7 +12,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "db:setup": "prisma db execute --file prisma/setup.sql --schema prisma/schema.prisma",
-    "db:prepare": "prisma db push --skip-generate && npm run db:setup && tsx prisma/seed.ts"
+    "db:pre-push": "prisma db execute --file prisma/pre-push.sql --schema prisma/schema.prisma",
+    "db:prepare": "npm run db:pre-push && prisma db push --skip-generate && npm run db:setup && tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

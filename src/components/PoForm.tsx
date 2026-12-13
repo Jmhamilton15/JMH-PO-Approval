@@ -8,7 +8,6 @@ interface Props {
   defaultSiteId?: string;
   sites: { id: string; code: string; name: string }[];
   vendors: { id: string; label: string; isIntercompany: boolean }[];
-  gls: { id: string; label: string; spendType: "DIRECT" | "INDIRECT"; isLegal: boolean }[];
   config: DoaConfig;
 }
 
@@ -16,31 +15,31 @@ type Line = { qty: string; uom: string; partNo: string; description: string; uni
 const blank: Line = { qty: "1", uom: "EA", partNo: "", description: "", unitPrice: "" };
 const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
-export default function PoForm({ defaultSiteId, sites, vendors, gls, config }: Props) {
+export default function PoForm({ defaultSiteId, sites, vendors, config }: Props) {
   const [state, action, pending] = useActionState(submitPoAction, undefined);
   const [siteId, setSiteId] = useState(defaultSiteId ?? "");
   const [vendorId, setVendorId] = useState("");
-  const [glId, setGlId] = useState("");
+  const [spendType, setSpendType] = useState<"" | "DIRECT" | "INDIRECT">("");
+  const [isLegal, setIsLegal] = useState(false);
   const [lines, setLines] = useState<Line[]>([{ ...blank }]);
 
   const ext = (l: Line) => Math.round((Number(l.qty) || 0) * (Number(l.unitPrice) || 0) * 100) / 100;
   const total = lines.reduce((s, l) => s + ext(l), 0);
   const site = sites.find((s) => s.id === siteId);
   const vendor = vendors.find((v) => v.id === vendorId);
-  const gl = gls.find((g) => g.id === glId);
 
   const route = useMemo(
     () =>
-      site && gl
+      site && spendType
         ? computeRoute(config, {
-            spendType: gl.spendType,
+            spendType,
             amount: total,
             siteCode: site.code,
             isIntercompany: !!vendor?.isIntercompany,
-            isLegal: gl.isLegal,
+            isLegal,
           })
         : [],
-    [config, site, gl, vendor, total],
+    [config, site, spendType, isLegal, vendor, total],
   );
 
   const setLine = (i: number, k: keyof Line, v: string) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
@@ -75,16 +74,22 @@ export default function PoForm({ defaultSiteId, sites, vendors, gls, config }: P
               <input name="newVendorName" placeholder="New vendor name" required style={{ marginTop: 6 }} />
             )}
           </label>
-          <label>GL account
-            <select name="glAccountId" value={glId} onChange={(e) => setGlId(e.target.value)} required>
+          <label>Type of purchase
+            <select name="spendType" value={spendType} onChange={(e) => setSpendType(e.target.value as "" | "DIRECT" | "INDIRECT")} required>
               <option value="">Choose…</option>
-              {gls.map((g) => <option key={g.id} value={g.id}>{g.label} ({g.spendType === "DIRECT" ? "direct" : "indirect"}{g.isLegal ? ", legal" : ""})</option>)}
+              <option value="DIRECT">Direct material (goes into product we sell)</option>
+              <option value="INDIRECT">Indirect (supplies, services, repairs, other)</option>
             </select>
+            <span className="check">
+              <input type="checkbox" name="isLegal" checked={isLegal} onChange={(e) => setIsLegal(e.target.checked)} /> Legal services (also needs FT Legal)
+            </span>
           </label>
         </div>
+        <p className="muted" style={{ marginTop: 0 }}>The type of purchase decides which DOA applies. The first approver confirms it or changes it.</p>
         <div className="row">
+          <label>GL account<input name="glAccount" required placeholder="As used at your site" /></label>
           <label>Cost center<input name="costCenter" required /></label>
-          <label>Project code {gl?.spendType === "DIRECT" ? "(same vendor + project are combined for approval)" : "(optional)"}<input name="projectCode" /></label>
+          <label>Project code {spendType === "DIRECT" ? "(same vendor + project are combined for approval)" : "(optional)"}<input name="projectCode" /></label>
           <label>Material required by<input type="date" name="neededBy" /></label>
         </div>
         <div className="row">
