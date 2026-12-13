@@ -5,6 +5,7 @@ import { decisionFor, needsClassificationCheck, roleLabel } from "@/lib/po-servi
 import { requireUser } from "@/lib/session";
 import Icon from "@/components/Icon";
 import { actAction } from "@/app/actions";
+import { viewerFor, visibleTo } from "@/lib/access";
 
 type Row = Awaited<ReturnType<typeof loadPos>>[number];
 
@@ -71,6 +72,7 @@ function WaitCard({ po }: { po: Row }) {
         {needsClassificationCheck(po, cur) && <span className="tag amber">Confirm type</span>}
         {po.splitFlagged && <span className="tag red">Possible split</span>}
         {po.newVendor && <span className="tag red">New vendor</span>}
+        {po.confidential && <span className="tag conf">Confidential</span>}
       </div>
       <Chain po={po} />
       <div className="acts">
@@ -104,7 +106,7 @@ function PoTable({ rows }: { rows: Row[] }) {
           return (
             <tr key={p.id}>
               <td data-label="Requisition">
-                <Link href={`/po/${p.id}`}>{p.reqNumber}</Link>
+                <Link href={`/po/${p.id}`}>{p.reqNumber}</Link>{p.confidential && <> <span className="tag conf" title="Confidential">Conf.</span></>}
                 {p.poNumber && <div className="muted" style={{ fontSize: 12 }}>{p.poNumber}</div>}
               </td>
               <td data-label="Vendor">{p.vendor.name}</td>
@@ -131,7 +133,7 @@ const TABS = [["all", "All"], ["mine", "Mine"], ["pending", "Pending"], ["approv
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab = "all" } = await searchParams;
   const me = await requireUser();
-  const all = await loadPos();
+  const all = visibleTo(await viewerFor(me), await loadPos());
   const waiting: Row[] = [];
   for (const p of all.filter((p) => p.steps.some((s) => s.status === "PENDING"))) {
     const { decision } = await decisionFor(me.id, p.id);

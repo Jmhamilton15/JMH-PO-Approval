@@ -3,17 +3,20 @@ import { prisma } from "@/lib/db";
 import { dOnly, STATUS_CLASS, usd } from "@/lib/format";
 import { activeDoa } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
+import { canViewPo, viewerFor } from "@/lib/access";
 import PoForm, { Initial } from "@/components/PoForm";
 import Icon from "@/components/Icon";
 
 export default async function NewPo({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
   const { from } = await searchParams;
   const me = await requireUser();
+  // A PO you can't see can't be copied either.
+  const allowed = from ? await canViewPo(await viewerFor(me), from) : false;
   const [sites, vendors, doa, source, recent] = await Promise.all([
     prisma.site.findMany({ orderBy: { code: "asc" } }),
     prisma.vendor.findMany({ orderBy: { name: "asc" } }),
     activeDoa(),
-    from ? prisma.purchaseOrder.findUnique({ where: { id: from }, include: { lines: { orderBy: { lineNo: "asc" } }, vendor: true } }) : null,
+    from && allowed ? prisma.purchaseOrder.findUnique({ where: { id: from }, include: { lines: { orderBy: { lineNo: "asc" } }, vendor: true } }) : null,
     prisma.purchaseOrder.findMany({
       where: { requesterId: me.id, status: { in: ["APPROVED", "PENDING"] } },
       orderBy: { submittedAt: "desc" },
@@ -29,6 +32,7 @@ export default async function NewPo({ searchParams }: { searchParams: Promise<{ 
         vendorId: source.vendorId,
         spendType: source.spendType as "DIRECT" | "INDIRECT",
         isLegal: source.isLegal,
+        confidential: source.confidential,
         glAccount: source.glAccount,
         costCenter: source.costCenter,
         projectCode: source.projectCode ?? "",

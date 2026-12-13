@@ -1,3 +1,5 @@
+import { viewerFor, visibleTo } from "@/lib/access";
+import { requireUser } from "@/lib/session";
 import Link from "next/link";
 import { businessDaysBetween } from "@/lib/business-days";
 import { prisma } from "@/lib/db";
@@ -27,9 +29,9 @@ export default async function Insights({ searchParams }: { searchParams: Promise
   const days = Math.min(365, Math.max(7, Number((await searchParams).days) || 90));
   const since = new Date(Date.now() - days * 86_400_000);
   const now = new Date();
-  const pos = await prisma.purchaseOrder.findMany({
+  const pos = visibleTo(await viewerFor(await requireUser()), await prisma.purchaseOrder.findMany({
     include: { site: true, vendor: true, steps: { orderBy: { seq: "asc" }, include: { actedBy: true } }, changeOrders: true },
-  });
+  }));
 
   // Open items: anything waiting on an approval step, with how long the current step has waited.
   const open = pos

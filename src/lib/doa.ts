@@ -19,6 +19,7 @@ export const ROLE_LABELS: Record<string, string> = {
   FT_LEGAL: "FT Legal",
   BOARD: "Board of Directors",
   DOA_ADMIN: "DOA Administrator",
+  SITE_MEMBER: "Site member (sees the site's POs)",
 };
 
 /** Roles marked "(If applicable)" in the DOA. A site turns them on in its settings. */
@@ -184,4 +185,4 @@ export function fmtUsd(n: number): string {
 export const BU_ROLES = ["BU_CFO", "BU_PRESIDENT"];
 
 /** Roles held at one site. All other roles cover every site (BU, FT, ITT level). */
-export const SITE_ROLES = ["BUYER", "LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "SITE_CONTROLLER", "PLANT_GM"];
+export const SITE_ROLES = ["BUYER", "LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "SITE_CONTROLLER", "PLANT_GM", "SITE_MEMBER"];

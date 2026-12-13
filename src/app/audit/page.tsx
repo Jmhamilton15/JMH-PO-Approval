@@ -1,9 +1,16 @@
 import { prisma } from "@/lib/db";
 import { verifyChain } from "@/lib/audit";
 import { dt, fmtData } from "@/lib/format";
+import { requireUser } from "@/lib/session";
+import { viewerFor, visiblePoIds } from "@/lib/access";
+import { isAdmin } from "@/lib/visibility";
 
 export default async function AuditPage() {
-  const [events, check] = await Promise.all([prisma.auditEvent.findMany({ orderBy: { id: "desc" }, take: 500 }), verifyChain()]);
+  const viewer = await viewerFor(await requireUser());
+  const ids = isAdmin(viewer) ? null : await visiblePoIds(viewer);
+  const [all, check] = await Promise.all([prisma.auditEvent.findMany({ orderBy: { id: "desc" }, take: 500 }), verifyChain()]);
+  // Events for POs this person can't see (other sites, confidential) are left out.
+  const events = ids ? all.filter((e) => e.entity !== "PurchaseOrder" || ids.has(e.entityId)) : all;
   return (
     <>
       <h1>Audit trail</h1>

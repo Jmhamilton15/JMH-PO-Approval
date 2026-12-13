@@ -69,6 +69,8 @@ export interface PoInput {
   newVendorName?: string;
   /** "Buy again": the PO this requisition was copied from. */
   copiedFromId?: string;
+  /** Hide from the rest of the site: only the requester, approval chain, delegates and DOA Administrators see it. */
+  confidential?: boolean;
   lines: LineInput[];
 }
 
@@ -173,6 +175,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         doaVersionId: doa.id,
         newVendor: vendor.isNew,
         copiedFromId: copiedFrom?.id ?? null,
+        confidential: !!input.confidential,
         splitFlagged: !!split,
         splitDetail: split ? (split as object) : undefined,
         splitReason: split ? splitReason : null,
@@ -215,6 +218,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
         vendor: vendor.number,
         intercompany: vendor.isIntercompany,
         legal: isLegal,
+        ...(input.confidential ? { confidential: true } : {}),
         doaVersion: doa.versionNo,
         route: route.map((s) => s.role),
         newVendor: vendor.isNew ? vendor.name : null,

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { dOnly, dt, fmtData, STATUS_CLASS, usd } from "@/lib/format";
 import { canRequestChange, decisionFor, eligibleApprovers, needsClassificationCheck, relatedDirectPos, roleLabel } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
+import { userCanViewPo } from "@/lib/access";
 import type { SplitCheck } from "@/lib/split";
 import { actAction, addAttachmentsAction, answerInfoAction, cancelAction, reclassifyAction, requestInfoAction, withdrawChangeAction } from "@/app/actions";
 
@@ -11,6 +12,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
   const { id } = await params;
   const { ok, error } = await searchParams;
   const me = await requireUser();
+  if (!(await userCanViewPo(me, id))) notFound();
   const po = await prisma.purchaseOrder.findUnique({
     where: { id },
     include: {
@@ -55,6 +57,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
         <span className={STATUS_CLASS[po.status]}>{po.status}</span>
         {pendingChange && <> <span className="tag amber">CHANGE PENDING</span></>}
         {po.newVendor && <> <span className="tag red">NEW VENDOR</span></>}
+        {po.confidential && <> <span className="tag conf" title="Only the requester, approvers on this PO, their delegates and DOA Administrators can see it">CONFIDENTIAL</span></>}
       </h1>
       {openQ && answerer && (
         <div className="card ask">

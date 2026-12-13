@@ -27,3 +27,12 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS attachment_no_update ON "Attachment";
 CREATE TRIGGER attachment_no_update BEFORE UPDATE OR DELETE ON "Attachment"
   FOR EACH ROW EXECUTE FUNCTION attachment_immutable();
+
+-- 2026-12 demo backfill: requesters in the demo data get the Site member role so they can see
+-- their site's POs. Only touches the three demo people, and only once.
+INSERT INTO "RoleAssignment" ("id", "userId", "role", "siteId", "bu")
+SELECT gen_random_uuid()::text, u."id", 'SITE_MEMBER', s."id", NULL
+FROM (VALUES ('pat.morgan@example.com', '3100'), ('blake.turner@example.com', '3100'), ('riley.chen@example.com', '9100')) AS d(email, code)
+JOIN "User" u ON u."email" = d.email
+JOIN "Site" s ON s."code" = d.code
+WHERE NOT EXISTS (SELECT 1 FROM "RoleAssignment" r WHERE r."userId" = u."id" AND r."role" = 'SITE_MEMBER');

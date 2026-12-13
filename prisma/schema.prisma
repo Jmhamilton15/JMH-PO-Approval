@@ -139,6 +139,8 @@ model PurchaseOrder {
   infoRequests                InfoRequest[]
   /// "Buy again": the earlier PO this one was copied from.
   copiedFromId                String?
+  /// Confidential: visible only to the requester, the approval chain, their delegates and DOA Administrators.
+  confidential                Boolean        @default(false)
 }
 
 model PoLine {

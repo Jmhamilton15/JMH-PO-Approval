@@ -9,7 +9,9 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
   const { ok, error, mine } = await searchParams;
   const me = await requireUser();
   const isAdmin = me.roles.some((r) => r.role === "DOA_ADMIN");
-  const rows = await prisma.notification.findMany({ where: mine ? { toUserId: me.id } : {}, orderBy: { createdAt: "desc" }, take: 200 });
+  // Emails describe POs, so only DOA Administrators see everyone's; others see their own.
+  const onlyMine = !!mine || !isAdmin;
+  const rows = await prisma.notification.findMany({ where: onlyMine ? { toUserId: me.id } : {}, orderBy: { createdAt: "desc" }, take: 200 });
   const configured = !!process.env.RESEND_API_KEY;
   const redirectTo = process.env.EMAIL_REDIRECT_TO;
   return (
@@ -27,7 +29,7 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
         Controller are told after {ESCALATE_AFTER_DAYS} business days.
       </div>
       <div className="actions" style={{ marginBottom: 12 }}>
-        <Link className="btn secondary" href={mine ? "/outbox" : "/outbox?mine=1"}>{mine ? "Show all" : "Show only mine"}</Link>
+        {isAdmin ? <Link className="btn secondary" href={mine ? "/outbox" : "/outbox?mine=1"}>{mine ? "Show all" : "Show only mine"}</Link> : <span className="muted">Showing emails sent to you.</span>}
         {isAdmin && (
           <>
             <form action={runRemindersAction}><button className="secondary">Run reminders now</button></form>

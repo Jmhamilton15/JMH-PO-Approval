@@ -243,3 +243,8 @@ ol.qa .a { margin-left: 14px; padding: 8px 12px; background: var(--bg); border-r
 .recentitem .ri-bot { color: var(--muted); font-size: 12px; } .recentitem .ri-bot b { color: var(--ink); font-size: 14px; }
 .recentitem .ri-go { color: var(--blue-d); font-weight: 700; display: inline-flex; gap: 6px; align-items: center; margin-top: 2px; }
 @media (max-width: 760px) { .recent { display: flex; overflow-x: auto; margin: 0 -14px; padding: 0 14px 6px; } .recentitem { min-width: 72%; } }
+
+/* Confidential PO */
+.check.confidential { align-items: flex-start; margin: 4px 0 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.check.confidential input { margin-top: 2px; flex: none; }
+.tag.conf { background: #2C3440; color: #fff; }

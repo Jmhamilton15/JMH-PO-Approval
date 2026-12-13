@@ -19,6 +19,7 @@ export interface Initial {
   vendorId: string;
   spendType: "DIRECT" | "INDIRECT";
   isLegal: boolean;
+  confidential: boolean;
   glAccount: string;
   costCenter: string;
   projectCode: string;
@@ -40,6 +41,7 @@ export default function PoForm({ defaultSiteId, sites, vendors, config, initial 
   const [vendorId, setVendorId] = useState(initial?.vendorId ?? "");
   const [spendType, setSpendType] = useState<"" | "DIRECT" | "INDIRECT">(initial?.spendType ?? "");
   const [isLegal, setIsLegal] = useState(initial?.isLegal ?? false);
+  const [confidential, setConfidential] = useState(initial?.confidential ?? false);
   const [lines, setLines] = useState<Line[]>(initial?.lines.length ? initial.lines : [{ ...blank }]);
 
   const ext = (l: Line) => Math.round((Number(l.qty) || 0) * (Number(l.unitPrice) || 0) * 100) / 100;
@@ -101,11 +103,15 @@ export default function PoForm({ defaultSiteId, sites, vendors, config, initial 
               <option value="INDIRECT">Indirect (supplies, services, repairs, other)</option>
             </select>
             <span className="check">
-              <input type="checkbox" name="isLegal" checked={isLegal} onChange={(e) => setIsLegal(e.target.checked)} /> Legal services (also needs FT Legal)
+              <input type="checkbox" name="isLegal" checked={isLegal} onChange={(e) => { setIsLegal(e.target.checked); if (e.target.checked) setConfidential(true); }} /> Legal services (also needs FT Legal)
             </span>
           </label>
         </div>
         <p className="muted" style={{ marginTop: 0 }}>The type of purchase decides which DOA applies. The first approver confirms it or changes it.</p>
+        <label className="check confidential">
+          <input type="checkbox" name="confidential" checked={confidential} onChange={(e) => setConfidential(e.target.checked)} />
+          <span><strong>Confidential</strong> <span className="muted">Only you, the approvers on this PO, their delegates and DOA Administrators can see it. Use for legal matters, personnel-related services or anything sensitive.</span></span>
+        </label>
         <div className="row">
           <label>GL account<input name="glAccount" required placeholder="As used at your site" defaultValue={initial?.glAccount} /></label>
           <label>Cost center<input name="costCenter" required defaultValue={initial?.costCenter} /></label>
