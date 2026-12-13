@@ -13,6 +13,7 @@ export default async function PrintPo({ params }: { params: Promise<{ id: string
     include: {
       site: true, vendor: true, requester: true, doaVersion: true,
       lines: { orderBy: { lineNo: "asc" } },
+      attachments: { select: { fileName: true }, orderBy: { uploadedAt: "asc" } },
       steps: { orderBy: { seq: "asc" }, include: { actedBy: true, onBehalfOf: true } },
     },
   });
@@ -81,6 +82,9 @@ export default async function PrintPo({ params }: { params: Promise<{ id: string
         </tbody>
       </table>
       <p style={{ whiteSpace: "pre-wrap" }}><strong>Notes:</strong> {po.justification}</p>
+      {po.attachments.length > 0 && (
+        <p><strong>Attachments:</strong> {po.attachments.map((x) => x.fileName).join(", ")}</p>
+      )}
       <div className="row">
         <div>
           <div style={{ fontSize: 10, fontWeight: 700 }}>SHIP TO</div>

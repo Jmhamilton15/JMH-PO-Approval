@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { addPerson, createDelegation, proposeDoa, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
 import { DoaConfig, SpendType } from "@/lib/doa";
-import { actOnPo, activeDoa, cancelPo, LineInput, submitPo } from "@/lib/po-service";
+import { actOnPo, activeDoa, addAttachments, cancelPo, LineInput, submitPo } from "@/lib/po-service";
+import { fromFormData } from "@/lib/attachments";
 import { requireUser } from "@/lib/session";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -35,7 +36,7 @@ export async function submitPoAction(_prev: { error?: string } | undefined, form
       quoteRef: s(form, "quoteRef"),
       neededBy: s(form, "neededBy"),
       lines: lines.map((l) => ({ ...l, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })),
-    });
+    }, await fromFormData(form));
     id = po.id;
   } catch (e) {
     return { error: msg(e) };
@@ -164,4 +165,15 @@ export async function reviewRoleChangeAction(decision: "approve" | "reject", for
     redirect(`/people?error=${encodeURIComponent(msg(e))}`);
   }
   redirect(`/people?ok=${approve ? "Change approved and applied" : "Change rejected"}`);
+}
+
+export async function addAttachmentsAction(form: FormData) {
+  const user = await requireUser();
+  const id = s(form, "poId");
+  try {
+    await addAttachments(user, id, await fromFormData(form));
+  } catch (e) {
+    redirect(`/po/${id}?error=${encodeURIComponent(msg(e))}`);
+  }
+  redirect(`/po/${id}?ok=File added`);
 }

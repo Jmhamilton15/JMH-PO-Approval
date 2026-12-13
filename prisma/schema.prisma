@@ -35,6 +35,7 @@ model User {
   roleChanges      RoleChange[]     @relation("subject")
   roleProposed     RoleChange[]     @relation("rcProposer")
   roleReviewed     RoleChange[]     @relation("rcReviewer")
+  attachments      Attachment[]
 }
 
 /// A user holds a DOA role. siteId null means the role covers every site (BU, FT, ITT level).
@@ -116,6 +117,7 @@ model PurchaseOrder {
   doaVersion     DoaVersion     @relation(fields: [doaVersionId], references: [id])
   lines          PoLine[]
   steps          ApprovalStep[]
+  attachments    Attachment[]
 }
 
 model PoLine {
@@ -197,4 +199,20 @@ model RoleChange {
   site          Site?     @relation(fields: [siteId], references: [id])
   proposedBy    User      @relation("rcProposer", fields: [proposedById], references: [id])
   reviewedBy    User?     @relation("rcReviewer", fields: [reviewedById], references: [id])
+}
+
+/// Supporting documents (quotes, specs). Stored in Postgres for the prototype; production would use
+/// object storage. Attachments cannot be edited or deleted, and each file's SHA-256 is in the audit log.
+model Attachment {
+  id           String        @id @default(cuid())
+  poId         String
+  fileName     String
+  contentType  String
+  size         Int
+  sha256       String
+  data         Bytes
+  uploadedById String
+  uploadedAt   DateTime      @default(now())
+  po           PurchaseOrder @relation(fields: [poId], references: [id])
+  uploadedBy   User          @relation(fields: [uploadedById], references: [id])
 }

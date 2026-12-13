@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { attachmentProblems } from "./attachments";
 import { roleChangeProblems } from "./admin-service";
 import { computeRoute, DoaConfig, FT_DOA_V5, validateConfig } from "./doa";
 import { canAct } from "./sod";
@@ -100,4 +101,15 @@ describe("role change rules", () => {
     expect(roleChangeProblems({ ...base, alreadyHeld: true }).length).toBe(1);
     expect(roleChangeProblems({ ...base, action: "REVOKE" }).length).toBe(1);
   });
+});
+
+describe("attachment rules", () => {
+  const f = (name: string, size = 100) => ({ name, type: "", bytes: Buffer.alloc(size) });
+  it("accepts a PDF quote", () => expect(attachmentProblems([f("quote.pdf")])).toEqual([]));
+  it("refuses HTML, SVG and executables", () => expect(attachmentProblems([f("a.html"), f("b.svg"), f("c.exe")]).length).toBe(3));
+  it("refuses files over 10 MB and empty files", () => {
+    expect(attachmentProblems([f("big.pdf", 10 * 1024 * 1024 + 1)]).length).toBe(1);
+    expect(attachmentProblems([f("empty.pdf", 0)]).length).toBe(1);
+  });
+  it("limits files per upload", () => expect(attachmentProblems([1, 2, 3, 4, 5, 6].map((i) => f(`${i}.pdf`))).length).toBe(1));
 });
