@@ -53,6 +53,7 @@ how the process would work. It runs on sample data with fictional people.
 | Classification | The requester picks direct or indirect; the first approver confirms or changes it (with a reason), and the "Direct material classification review" report lists every direct or reclassified PO for periodic review. |
 | Audit trail | Every action is logged. The database rejects UPDATE, DELETE and TRUNCATE on the log, and each event is SHA-256 hash-chained to the previous one. The Audit trail page verifies the chain. |
 | DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
+| Questions before approval | An approver can send a PO back with a question instead of rejecting it. Approval pauses (reminders stop) until the requester answers, then returns to the same step. Questions, answers and any files added are in the audit trail; the PO's lines can't change this way. |
 | Site setup | Adding or changing a site (name, BU, optional roles, stricter local limits) goes through the same maker-checker as a DOA change. Local limits can only be lower than the FT DOA. |
 | BU scoping | BU CFO and BU President are granted for one business unit and approve only at that BU's sites, including through a delegation. |
 | Access changes | Granting or removing an approval role is requested by one DOA Administrator and applied only after a different one approves. Neither can be the person whose access changes. Full history kept. |

@@ -106,6 +106,25 @@ export async function notifyLatest(poId: string) {
         });
       break;
     }
+    case "INFO_REQUESTED": {
+      const to = latestCo && pending && pending.revision === latestCo.revision ? coRequester! : requester;
+      await queue([to], {
+        kind: "INFO_REQUESTED", poId, stepId: pending?.id,
+        subject: `Question on ${ref} from ${ev.actor}`,
+        lines: [`${ev.actor} needs more information before approving. Approval is paused until you answer in the app.`, `Question: ${data.question ?? ""}`, summary],
+      });
+      break;
+    }
+    case "INFO_PROVIDED": {
+      if (!pending) break;
+      for (const a of await currentApprovers(poId))
+        await queue([a], {
+          kind: "INFO_PROVIDED", poId, stepId: pending.id,
+          subject: `Answer received: ${ref} is back with you`,
+          lines: [`${ev.actor} answered the question on this PO, and it is waiting on your approval again as ${role(pending.role)}.`, `Question: ${data.question ?? ""}`, `Answer: ${data.answer ?? ""}`, summary],
+        });
+      break;
+    }
     case "PO_APPROVED":
       await queue([requester], { kind: "APPROVED", poId, subject: `Approved: ${ref}`, lines: [`Your requisition is fully approved and has PO number ${po.poNumber}.`, summary] });
       break;
@@ -148,7 +167,11 @@ export async function runReminders(now = new Date()) {
     const po = step.po;
     const prior = po.steps.filter((s) => s.revision === step.revision && s.seq < step.seq && s.actedAt).map((s) => s.actedAt!.getTime());
     const co = step.revision ? po.changeOrders.find((c) => c.revision === step.revision) : null;
-    const since = new Date(prior.length ? Math.max(...prior) : (co?.submittedAt ?? po.submittedAt).getTime());
+    // The clock pauses while a question is open and restarts when it is answered.
+    const asks = await prisma.infoRequest.findMany({ where: { stepId: step.id } });
+    if (asks.some((a) => !a.answeredAt)) continue;
+    const answered = asks.map((a) => a.answeredAt!.getTime());
+    const since = new Date(Math.max(prior.length ? Math.max(...prior) : (co?.submittedAt ?? po.submittedAt).getTime(), ...answered));
     const waited = businessDaysBetween(since, now);
     const ref = po.poNumber ?? po.reqNumber;
 

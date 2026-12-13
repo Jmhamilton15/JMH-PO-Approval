@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { addPerson, attestAccessReview, createDelegation, proposeDoa, proposeSiteChange, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
 import { DoaConfig, OPTIONAL_ROLES, SpendType } from "@/lib/doa";
-import { actOnPo, activeDoa, reclassifyPo, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
+import { actOnPo, activeDoa, answerInfo, reclassifyPo, requestInfo, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
 import type { SplitCheck } from "@/lib/split";
 import { fromFormData } from "@/lib/attachments";
 import { dispatch, notifyLatest, runReminders } from "@/lib/notify";
@@ -81,6 +81,32 @@ export async function reclassifyAction(form: FormData) {
   }
   revalidatePath("/");
   redirect(`/po/${id}?ok=${encodeURIComponent("Reclassified and re-routed")}`);
+}
+
+export async function requestInfoAction(form: FormData) {
+  const user = await requireUser();
+  const id = s(form, "poId");
+  try {
+    await requestInfo(user, id, s(form, "question"));
+    await notify(id);
+  } catch (e) {
+    redirect(`/po/${id}?error=${encodeURIComponent(msg(e))}`);
+  }
+  revalidatePath("/");
+  redirect(`/po/${id}?ok=${encodeURIComponent("Sent back to the requester with your question")}`);
+}
+
+export async function answerInfoAction(form: FormData) {
+  const user = await requireUser();
+  const id = s(form, "poId");
+  try {
+    await answerInfo(user, id, s(form, "answer"), await fromFormData(form));
+    await notify(id);
+  } catch (e) {
+    redirect(`/po/${id}?error=${encodeURIComponent(msg(e))}`);
+  }
+  revalidatePath("/");
+  redirect(`/po/${id}?ok=${encodeURIComponent("Answer sent. The approver has it again.")}`);
 }
 
 export async function cancelAction(form: FormData) {

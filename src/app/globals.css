@@ -223,3 +223,13 @@ code.hash { font-size: 11px; color: var(--muted); }
   .tabbar .sheet a { display: flex; gap: 10px; align-items: center; padding: 12px; border-radius: 12px; color: var(--ink-2); text-decoration: none; font-size: 14px; }
   .tabbar .sheet a.on { background: var(--blue-50); color: var(--blue-d); font-weight: 700; }
 }
+
+/* ---------- Questions to the requester ---------- */
+.card.ask { border-color: #F2D9A6; background: linear-gradient(0deg, #fff, #fff), #fff; box-shadow: 0 0 0 4px var(--amber-50); }
+.card.ask h2 { color: var(--amber); }
+blockquote { margin: 0 0 14px; padding: 10px 14px; border-left: 3px solid var(--blue); background: var(--blue-50); border-radius: 0 10px 10px 0; font-family: Georgia, serif; font-size: 15px; }
+ol.qa { list-style: none; margin: 0; padding: 0; }
+ol.qa li { padding: 12px 0; border-bottom: 1px solid var(--line-2); } ol.qa li:last-child { border: 0; }
+ol.qa .q { font-family: Georgia, serif; font-size: 15px; margin: 4px 0 8px; }
+ol.qa .a { margin-left: 14px; padding: 8px 12px; background: var(--bg); border-radius: 10px; }
+.wc.askcard { border-color: #F2D9A6; }

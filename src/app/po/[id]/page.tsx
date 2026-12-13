@@ -5,7 +5,7 @@ import { dOnly, dt, fmtData, STATUS_CLASS, usd } from "@/lib/format";
 import { canRequestChange, decisionFor, eligibleApprovers, needsClassificationCheck, relatedDirectPos, roleLabel } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
 import type { SplitCheck } from "@/lib/split";
-import { actAction, addAttachmentsAction, cancelAction, reclassifyAction, withdrawChangeAction } from "@/app/actions";
+import { actAction, addAttachmentsAction, answerInfoAction, cancelAction, reclassifyAction, requestInfoAction, withdrawChangeAction } from "@/app/actions";
 
 export default async function PoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { id } = await params;
@@ -36,6 +36,11 @@ export default async function PoPage({ params, searchParams }: { params: Promise
   const pendingChange = changes.find((c) => c.status === "PENDING");
   const mayChange = !pendingChange && (await canRequestChange(me.id, po));
   const revisions = [...new Set(po.steps.map((s) => s.revision))];
+  const questions = await prisma.infoRequest.findMany({
+    where: { poId: po.id }, orderBy: { askedAt: "asc" }, include: { askedBy: true, answeredBy: true, step: true },
+  });
+  const openQ = questions.find((q) => !q.answeredAt && q.step.status === "PENDING");
+  const answerer = openQ ? (openQ.step.revision ? changes.find((c) => c.revision === openQ.step.revision)?.requester ?? po.requester : po.requester) : null;
   const typeName = (t: string, legal: boolean) => `${t === "DIRECT" ? "Direct material" : "Indirect"}${legal ? " (legal)" : ""}`;
   const checkClass = needsClassificationCheck(po, openStep);
   const requestedAs = typeName(po.requestedSpendType, po.requestedLegal);
@@ -50,6 +55,26 @@ export default async function PoPage({ params, searchParams }: { params: Promise
         {pendingChange && <> <span className="tag amber">CHANGE PENDING</span></>}
         {po.newVendor && <> <span className="tag red">NEW VENDOR</span></>}
       </h1>
+      {openQ && answerer && (
+        <div className="card ask">
+          <h2>{answerer.id === me.id ? "A question for you" : `Waiting on ${answerer.name} to answer`}</h2>
+          <p><strong>{openQ.askedBy.name}</strong> ({roleLabel(openQ.step.role)}) asked on {dt(openQ.askedAt)}:</p>
+          <blockquote>{openQ.question}</blockquote>
+          {answerer.id === me.id ? (
+            <form action={answerInfoAction} className="noprint">
+              <input type="hidden" name="poId" value={po.id} />
+              <label>Your answer<textarea name="answer" required /></label>
+              <label>Add files if they help (optional, can&apos;t be removed later)
+                <input type="file" name="files" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.tif,.tiff,.doc,.docx,.xls,.xlsx,.csv,.txt,.msg,.eml,.ppt,.pptx" />
+              </label>
+              <button>Send answer</button>
+              <p className="muted" style={{ marginBottom: 0 }}>Approval is paused until you answer. To change the lines or amount, withdraw this requisition and raise a new one.</p>
+            </form>
+          ) : (
+            <p className="muted" style={{ marginBottom: 0 }}>Approval is paused, and reminders stop until the answer comes in.</p>
+          )}
+        </div>
+      )}
       {po.newVendor && (
         <div className="note">
           <strong>New vendor.</strong> {po.vendor.name} was not set up in the vendor master when this PO was raised.
@@ -134,7 +159,8 @@ export default async function PoPage({ params, searchParams }: { params: Promise
                       {s.comment && <div className="muted">“{s.comment}”</div>}
                     </div>
                   )}
-                  {s.status === "PENDING" && (
+                  {s.status === "PENDING" && openQ && <div><span className="tag amber">Paused for a question</span></div>}
+                  {s.status === "PENDING" && !openQ && (
                     <div className="muted">
                       Can approve now: {eligible.length ? eligible.map((e) => (e.via ? `${e.name} (for ${e.via})` : e.name)).join(", ") : "nobody eligible; assign this role or a delegate"}
                     </div>
@@ -163,6 +189,15 @@ export default async function PoPage({ params, searchParams }: { params: Promise
                 <button formAction={actAction.bind(null, "REJECT")} className="danger">Reject</button>
               </div>
             </form>
+            <details className="noprint" style={{ marginTop: 12 }}>
+              <summary>Need more information? Send it back with a question</summary>
+              <form action={requestInfoAction} style={{ marginTop: 8 }}>
+                <input type="hidden" name="poId" value={po.id} />
+                <label>Question for {(pendingChange?.requester ?? po.requester).name}<textarea name="question" required placeholder="e.g. Which quote is this based on? Why this vendor?" /></label>
+                <button className="secondary">Send back with question</button>
+                <p className="muted" style={{ marginBottom: 0 }}>The PO pauses with you. When they answer, it comes straight back to this step.</p>
+              </form>
+            </details>
             {checkClass && (
               <details className="noprint" style={{ marginTop: 12 }}>
                 <summary>Wrong classification? Change it</summary>
@@ -227,6 +262,24 @@ export default async function PoPage({ params, searchParams }: { params: Promise
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {questions.length > 0 && (
+        <div className="card">
+          <h2>Questions and answers ({questions.length})</h2>
+          <ol className="qa">
+            {questions.map((q) => (
+              <li key={q.id}>
+                <div><strong>{q.askedBy.name}</strong> <span className="muted">· {roleLabel(q.step.role)} · {dt(q.askedAt)}</span></div>
+                <div className="q">{q.question}</div>
+                {q.answeredAt ? (
+                  <div className="a"><strong>{q.answeredBy?.name}</strong> <span className="muted">· {dt(q.answeredAt)}</span><div>{q.answer}</div></div>
+                ) : (
+                  <div className="muted">{q.step.status === "PENDING" ? "Waiting for an answer" : "Not answered (the PO was closed)"}</div>
+                )}
+              </li>
+            ))}
+          </ol>
         </div>
       )}
       <div className="card">
