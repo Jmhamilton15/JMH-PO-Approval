@@ -5,6 +5,7 @@ import { businessDaysBetween } from "./business-days";
 import { covers } from "./sod";
 import { prisma } from "./db";
 import { ROLE_LABELS } from "./doa";
+import { DEMO_SLOT, demoBanner, renderEmailHtml } from "./email-html";
 
 export const REMIND_AFTER_DAYS = Number(process.env.REMIND_AFTER_DAYS ?? 2);
 export const ESCALATE_AFTER_DAYS = Number(process.env.ESCALATE_AFTER_DAYS ?? 5);
@@ -14,7 +15,26 @@ const money = (n: unknown) => Number(n).toLocaleString("en-US", { style: "curren
 const role = (r: string) => ROLE_LABELS[r] ?? r;
 
 interface Recipient { id: string | null; name: string; email: string }
-interface Draft { kind: string; poId: string; stepId?: string; subject: string; lines: string[] }
+interface Draft {
+  kind: string; poId: string; stepId?: string; subject: string; lines: string[];
+  /** PO summary for the HTML email's table. */
+  facts?: [string, string][];
+  /** The one-line plain-text summary; left out of the HTML when facts are shown. */
+  summary?: string;
+}
+
+type PoForFacts = {
+  reqNumber: string; poNumber: string | null; total: unknown; spendType: string; isLegal: boolean;
+  vendor: { name: string }; requester: { name: string }; site: { code: string; name: string };
+};
+const poFacts = (po: PoForFacts, amount?: unknown): [string, string][] => [
+  po.poNumber ? ["PO", `${po.poNumber} (${po.reqNumber})`] : ["Requisition", po.reqNumber],
+  ["Vendor", po.vendor.name],
+  ["Amount", money(amount ?? po.total)],
+  ["Type", `${po.spendType === "DIRECT" ? "Direct material" : "Indirect"}${po.isLegal ? " (legal)" : ""}`],
+  ["Site", `${po.site.code} ${po.site.name}`],
+  ["Requested by", po.requester.name],
+];
 
 async function queue(to: Recipient[], d: Draft) {
   const seen = new Set<string>();
@@ -26,6 +46,10 @@ async function queue(to: Recipient[], d: Draft) {
       data: {
         kind: d.kind, poId: d.poId, stepId: d.stepId ?? null, toUserId: r.id, toName: r.name, toEmail: r.email,
         subject: d.subject, body: [`Hi ${r.name.split(" ")[0]},`, "", ...d.lines, "", `Open the PO: ${link}`].join("\n"),
+        html: renderEmailHtml({
+          kind: d.kind, subject: d.subject, firstName: r.name.split(" ")[0], link, appUrl: appUrl(), facts: d.facts,
+          lines: d.facts && d.summary ? d.lines.filter((l) => l !== d.summary) : d.lines,
+        }),
       },
     });
   }
@@ -63,7 +87,7 @@ export async function notifyLatest(poId: string) {
   if (!ev) return;
   const po = await prisma.purchaseOrder.findUniqueOrThrow({
     where: { id: poId },
-    include: { requester: true, vendor: true, steps: { orderBy: { seq: "asc" }, include: { actedBy: true } }, changeOrders: { include: { requester: true }, orderBy: { revision: "desc" } } },
+    include: { requester: true, vendor: true, site: true, steps: { orderBy: { seq: "asc" }, include: { actedBy: true } }, changeOrders: { include: { requester: true }, orderBy: { revision: "desc" } } },
   });
   const data = (ev.data ?? {}) as Record<string, unknown>;
   const ref = po.poNumber ? `${po.poNumber} (${po.reqNumber})` : po.reqNumber;
@@ -72,6 +96,9 @@ export async function notifyLatest(poId: string) {
   const latestCo = po.changeOrders[0];
   const coRequester: Recipient | null = latestCo ? { id: latestCo.requesterId, name: latestCo.requester.name, email: latestCo.requester.email } : null;
   const pending = po.steps.find((s) => s.status === "PENDING");
+  const coPending = pending && pending.revision > 0 && latestCo?.revision === pending.revision;
+  const facts = poFacts(po, coPending ? latestCo.newTotal : undefined);
+  const q = (to: Recipient[], d: Draft) => queue(to, { ...d, facts, summary });
 
   switch (ev.action) {
     case "SUBMITTED":
@@ -81,7 +108,7 @@ export async function notifyLatest(poId: string) {
     case "RECLASSIFIED": {
       if (ev.action === "RECLASSIFIED") {
         const to = (data.to ?? {}) as { spendType?: string; legal?: boolean };
-        await queue([requester], {
+        await q([requester], {
           kind: "RECLASSIFIED", poId, subject: `Reclassified: ${ref}`,
           lines: [`${ev.actor} changed your requisition to ${to.spendType === "DIRECT" ? "direct material" : "indirect"}${to.legal ? " (legal)" : ""}. It now follows that approval route.`, `Reason: ${data.comment ?? ""}`, summary],
         });
@@ -90,7 +117,7 @@ export async function notifyLatest(poId: string) {
       const isChange = pending.revision > 0;
       const approvers = await currentApprovers(poId);
       for (const a of approvers)
-        await queue([a], {
+        await q([a], {
           kind: "APPROVAL_NEEDED", poId, stepId: pending.id,
           subject: `Approval needed: ${isChange ? "change to " : ""}${ref} (${money(isChange ? latestCo.newTotal : po.total)})`,
           lines: [
@@ -108,7 +135,7 @@ export async function notifyLatest(poId: string) {
     }
     case "INFO_REQUESTED": {
       const to = latestCo && pending && pending.revision === latestCo.revision ? coRequester! : requester;
-      await queue([to], {
+      await q([to], {
         kind: "INFO_REQUESTED", poId, stepId: pending?.id,
         subject: `Question on ${ref} from ${ev.actor}`,
         lines: [`${ev.actor} needs more information before approving. Approval is paused until you answer in the app.`, `Question: ${data.question ?? ""}`, summary],
@@ -118,7 +145,7 @@ export async function notifyLatest(poId: string) {
     case "INFO_PROVIDED": {
       if (!pending) break;
       for (const a of await currentApprovers(poId))
-        await queue([a], {
+        await q([a], {
           kind: "INFO_PROVIDED", poId, stepId: pending.id,
           subject: `Answer received: ${ref} is back with you`,
           lines: [`${ev.actor} answered the question on this PO, and it is waiting on your approval again as ${role(pending.role)}.`, `Question: ${data.question ?? ""}`, `Answer: ${data.answer ?? ""}`, summary],
@@ -126,18 +153,18 @@ export async function notifyLatest(poId: string) {
       break;
     }
     case "PO_APPROVED":
-      await queue([requester], { kind: "APPROVED", poId, subject: `Approved: ${ref}`, lines: [`Your requisition is fully approved and has PO number ${po.poNumber}.`, summary] });
+      await q([requester], { kind: "APPROVED", poId, subject: `Approved: ${ref}`, lines: [`Your requisition is fully approved and has PO number ${po.poNumber}.`, summary] });
       break;
     case "STEP_REJECTED": {
       const s = po.steps.find((x) => x.status === "REJECTED");
-      await queue([requester], { kind: "REJECTED", poId, subject: `Rejected: ${ref}`, lines: [`${s?.actedBy?.name} (${role(s?.role ?? "")}) rejected your requisition.`, `Reason: ${s?.comment ?? ""}`, summary] });
+      await q([requester], { kind: "REJECTED", poId, subject: `Rejected: ${ref}`, lines: [`${s?.actedBy?.name} (${role(s?.role ?? "")}) rejected your requisition.`, `Reason: ${s?.comment ?? ""}`, summary] });
       break;
     }
     case "CHANGE_APPROVED":
-      await queue([requester, coRequester!], { kind: "CHANGE_APPROVED", poId, subject: `Change approved: ${ref} rev ${data.revision}`, lines: [`The change to ${money(data.oldTotal)} → ${money(data.newTotal)} is approved.`, summary] });
+      await q([requester, coRequester!], { kind: "CHANGE_APPROVED", poId, subject: `Change approved: ${ref} rev ${data.revision}`, lines: [`The change to ${money(data.oldTotal)} → ${money(data.newTotal)} is approved.`, summary] });
       break;
     case "CHANGE_STEP_REJECTED":
-      await queue([requester, coRequester!], { kind: "CHANGE_REJECTED", poId, subject: `Change rejected: ${ref} rev ${data.revision}`, lines: [`The change order was rejected. The PO stays at its approved terms.`, `Reason: ${data.comment ?? ""}`, summary] });
+      await q([requester, coRequester!], { kind: "CHANGE_REJECTED", poId, subject: `Change rejected: ${ref} rev ${data.revision}`, lines: [`The change order was rejected. The PO stays at its approved terms.`, `Reason: ${data.comment ?? ""}`, summary] });
       break;
     case "CHANGE_APPLIED_REDUCTION": {
       // Tell whoever gave the final approval on the terms that were just reduced.
@@ -145,7 +172,7 @@ export async function notifyLatest(poId: string) {
       const finals = po.steps.filter((s) => s.status === "APPROVED" && s.revision <= prevRev).sort((a, b) => b.seq - a.seq);
       const last = finals[0];
       if (last?.actedBy)
-        await queue([{ id: last.actedBy.id, name: last.actedBy.name, email: last.actedBy.email }], {
+        await q([{ id: last.actedBy.id, name: last.actedBy.name, email: last.actedBy.email }], {
           kind: "REDUCTION", poId,
           subject: `For information: ${ref} reduced to ${money(data.newTotal)}`,
           lines: [`You gave the final approval on this PO. It has been reduced from ${money(data.oldTotal)} to ${money(data.newTotal)} by ${ev.actor}. No action is needed.`, `Reason: ${data.reason ?? ""}`, summary],
@@ -181,7 +208,7 @@ export async function runReminders(now = new Date()) {
       if (!already) {
         for (const a of await currentApprovers(po.id))
           await queue([a], {
-            kind: "REMINDER", poId: po.id, stepId: step.id,
+            kind: "REMINDER", poId: po.id, stepId: step.id, facts: poFacts(po, co?.newTotal),
             subject: `Reminder: ${ref} has waited ${waited} business days for you`,
             lines: [`${ref} (${po.vendor.name}, ${money(po.total)}) is still waiting on your approval as ${role(step.role)}.`],
           });
@@ -196,7 +223,7 @@ export async function runReminders(now = new Date()) {
       const to: Recipient[] = holders.map((h) => ({ id: h.userId, name: h.user.name, email: h.user.email }));
       to.push({ id: po.requesterId, name: po.requester.name, email: po.requester.email });
       await queue(to, {
-        kind: "ESCALATION", poId: po.id, stepId: step.id,
+        kind: "ESCALATION", poId: po.id, stepId: step.id, facts: poFacts(po, co?.newTotal),
         subject: `Escalation: ${ref} stuck at ${role(step.role)} for ${waited} business days`,
         lines: [
           `${ref} (${po.vendor.name}, ${money(po.total)}, site ${po.site.code}) has waited ${waited} business days at ${role(step.role)}.`,
@@ -219,11 +246,12 @@ export async function dispatch() {
   const rows = await prisma.notification.findMany({ where: { sentAt: null, error: null }, orderBy: { createdAt: "asc" }, take: 50 });
   for (const n of rows) {
     const text = redirect ? `[Demo: intended for ${n.toName} <${n.toEmail}>]\n\n${n.body}` : n.body;
+    const html = n.html?.replace(DEMO_SLOT, redirect ? demoBanner(`${n.toName} <${n.toEmail}>`) : "");
     try {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to: [redirect || n.toEmail], subject: redirect ? `[for ${n.toName}] ${n.subject}` : n.subject, text }),
+        body: JSON.stringify({ from, to: [redirect || n.toEmail], subject: redirect ? `[for ${n.toName}] ${n.subject}` : n.subject, text, ...(html ? { html } : {}) }),
       });
       if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
       await prisma.notification.update({ where: { id: n.id }, data: { sentAt: new Date() } });
