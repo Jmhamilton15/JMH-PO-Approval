@@ -1,0 +1,200 @@
+// PO approval prototype. Postgres is used so the same schema runs locally and on a hosted database.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Site {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  name        String
+  address     String
+  roles       RoleAssignment[]
+  orders      PurchaseOrder[]
+  roleChanges RoleChange[]
+}
+
+model User {
+  id               String           @id @default(cuid())
+  name             String
+  email            String           @unique
+  title            String
+  roles            RoleAssignment[]
+  requested        PurchaseOrder[]  @relation("requester")
+  actedSteps       ApprovalStep[]   @relation("actor")
+  onBehalfSteps    ApprovalStep[]   @relation("onBehalf")
+  delegationsGiven Delegation[]     @relation("delegator")
+  delegationsTaken Delegation[]     @relation("delegate")
+  doaProposed      DoaVersion[]     @relation("proposer")
+  doaReviewed      DoaVersion[]     @relation("reviewer")
+  roleChanges      RoleChange[]     @relation("subject")
+  roleProposed     RoleChange[]     @relation("rcProposer")
+  roleReviewed     RoleChange[]     @relation("rcReviewer")
+}
+
+/// A user holds a DOA role. siteId null means the role covers every site (BU, FT, ITT level).
+model RoleAssignment {
+  id     String  @id @default(cuid())
+  userId String
+  role   String
+  siteId String?
+  user   User    @relation(fields: [userId], references: [id])
+  site   Site?   @relation(fields: [siteId], references: [id])
+
+  @@unique([userId, role, siteId])
+}
+
+model Vendor {
+  id             String          @id @default(cuid())
+  number         String          @unique
+  name           String
+  isIntercompany Boolean         @default(false)
+  orders         PurchaseOrder[]
+}
+
+/// Spend type is fixed by the GL account so the requester cannot choose the approval chain.
+model GlAccount {
+  id        String          @id @default(cuid())
+  number    String          @unique
+  name      String
+  spendType String // DIRECT | INDIRECT
+  isLegal   Boolean         @default(false)
+  orders    PurchaseOrder[]
+}
+
+/// Versioned DOA limits. A change is proposed by one admin and must be approved by a different admin.
+model DoaVersion {
+  id           String          @id @default(cuid())
+  versionNo    Int             @unique
+  status       String // PENDING | ACTIVE | SUPERSEDED | REJECTED
+  config       Json
+  changeNote   String
+  proposedById String
+  proposedAt   DateTime        @default(now())
+  reviewedById String?
+  reviewedAt   DateTime?
+  proposedBy   User            @relation("proposer", fields: [proposedById], references: [id])
+  reviewedBy   User?           @relation("reviewer", fields: [reviewedById], references: [id])
+  orders       PurchaseOrder[]
+}
+
+model PurchaseOrder {
+  id             String         @id @default(cuid())
+  reqNumber      String         @unique
+  poNumber       String?        @unique
+  siteId         String
+  requesterId    String
+  vendorId       String
+  glAccountId    String
+  spendType      String
+  isIntercompany Boolean
+  isLegal        Boolean
+  costCenter     String
+  projectCode    String?
+  justification  String
+  fobPoint       String?
+  freightTerms   String?
+  paymentTerms   String?
+  shipVia        String?
+  quoteRef       String?
+  neededBy       DateTime?
+  total          Decimal        @db.Decimal(14, 2)
+  routingAmount  Decimal        @db.Decimal(14, 2)
+  status         String // PENDING | APPROVED | REJECTED | CANCELLED
+  doaVersionId   String
+  submittedAt    DateTime       @default(now())
+  closedAt       DateTime?
+  site           Site           @relation(fields: [siteId], references: [id])
+  requester      User           @relation("requester", fields: [requesterId], references: [id])
+  vendor         Vendor         @relation(fields: [vendorId], references: [id])
+  glAccount      GlAccount      @relation(fields: [glAccountId], references: [id])
+  doaVersion     DoaVersion     @relation(fields: [doaVersionId], references: [id])
+  lines          PoLine[]
+  steps          ApprovalStep[]
+}
+
+model PoLine {
+  id          String        @id @default(cuid())
+  poId        String
+  lineNo      Int
+  qty         Decimal       @db.Decimal(12, 3)
+  uom         String
+  partNo      String?
+  description String
+  unitPrice   Decimal       @db.Decimal(14, 4)
+  extended    Decimal       @db.Decimal(14, 2)
+  po          PurchaseOrder @relation(fields: [poId], references: [id])
+}
+
+model ApprovalStep {
+  id           String        @id @default(cuid())
+  poId         String
+  seq          Int
+  role         String
+  limit        Decimal?      @db.Decimal(14, 2)
+  reason       String
+  status       String // WAITING | PENDING | APPROVED | REJECTED | SKIPPED
+  actedById    String?
+  onBehalfOfId String?
+  actedAt      DateTime?
+  comment      String?
+  po           PurchaseOrder @relation(fields: [poId], references: [id])
+  actedBy      User?         @relation("actor", fields: [actedById], references: [id])
+  onBehalfOf   User?         @relation("onBehalf", fields: [onBehalfOfId], references: [id])
+
+  @@unique([poId, seq])
+}
+
+/// Temporary delegation of approval authority, replacing the letter or e-mail the DOA requires.
+model Delegation {
+  id          String    @id @default(cuid())
+  delegatorId String
+  delegateId  String
+  startsOn    DateTime  @db.Date
+  endsOn      DateTime  @db.Date
+  reason      String
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  delegator   User      @relation("delegator", fields: [delegatorId], references: [id])
+  delegate    User      @relation("delegate", fields: [delegateId], references: [id])
+}
+
+/// Append-only, hash-chained audit trail. A database trigger blocks UPDATE and DELETE.
+model AuditEvent {
+  id       Int      @id @default(autoincrement())
+  at       DateTime @default(now())
+  actorId  String?
+  actor    String
+  entity   String
+  entityId String
+  action   String
+  data     Json
+  prevHash String
+  hash     String
+}
+
+/// Request to grant or revoke a DOA role. Takes effect only after a different DOA Administrator
+/// approves, and neither admin may be the person whose access changes.
+model RoleChange {
+  id            String    @id @default(cuid())
+  action        String // GRANT | REVOKE
+  userId        String
+  role          String
+  siteId        String?
+  reason        String
+  status        String // PENDING | APPLIED | REJECTED
+  proposedById  String
+  proposedAt    DateTime  @default(now())
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewComment String?
+  user          User      @relation("subject", fields: [userId], references: [id])
+  site          Site?     @relation(fields: [siteId], references: [id])
+  proposedBy    User      @relation("rcProposer", fields: [proposedById], references: [id])
+  reviewedBy    User?     @relation("rcReviewer", fields: [reviewedById], references: [id])
+}

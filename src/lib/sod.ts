@@ -1,0 +1,67 @@
+// Who may act on an approval step. Pure so the segregation-of-duties rules can be unit tested.
+
+export interface Assignment {
+  userId: string;
+  role: string;
+  siteId: string | null;
+}
+
+export interface ActiveDelegation {
+  delegatorId: string;
+  delegateId: string;
+  startsOn: Date;
+  endsOn: Date;
+  revokedAt: Date | null;
+}
+
+export interface StepContext {
+  role: string;
+  status: string;
+  siteId: string;
+  requesterId: string;
+  /** Users who already signed another step on this PO. */
+  priorSignerIds: string[];
+}
+
+export type ActDecision =
+  | { ok: true; onBehalfOfId: string | null }
+  | { ok: false; reason: string };
+
+const holds = (a: Assignment[], userId: string, role: string, siteId: string) =>
+  a.some((x) => x.userId === userId && x.role === role && (x.siteId === null || x.siteId === siteId));
+
+/** Same-day comparison on calendar dates (delegations are whole days, inclusive). */
+export function delegationActive(d: ActiveDelegation, today: Date): boolean {
+  if (d.revokedAt) return false;
+  const t = today.toISOString().slice(0, 10);
+  return d.startsOn.toISOString().slice(0, 10) <= t && t <= d.endsOn.toISOString().slice(0, 10);
+}
+
+export function canAct(
+  userId: string,
+  step: StepContext,
+  assignments: Assignment[],
+  delegations: ActiveDelegation[],
+  today: Date,
+): ActDecision {
+  if (step.status !== "PENDING") return { ok: false, reason: "This step is not waiting for approval" };
+  // SOX: no self-approval, directly or through a delegation.
+  if (userId === step.requesterId) return { ok: false, reason: "You raised this PO, so you cannot approve it" };
+  // SOX: one person, one signature per PO, so two approval levels are never the same individual.
+  if (step.priorSignerIds.includes(userId))
+    return { ok: false, reason: "You already approved another level of this PO" };
+
+  if (holds(assignments, userId, step.role, step.siteId)) return { ok: true, onBehalfOfId: null };
+
+  const viaDelegation = delegations.find(
+    (d) =>
+      d.delegateId === userId &&
+      delegationActive(d, today) &&
+      d.delegatorId !== step.requesterId &&
+      !step.priorSignerIds.includes(d.delegatorId) &&
+      holds(assignments, d.delegatorId, step.role, step.siteId),
+  );
+  if (viaDelegation) return { ok: true, onBehalfOfId: viaDelegation.delegatorId };
+
+  return { ok: false, reason: "You do not hold this DOA role for this site and have no active delegation for it" };
+}

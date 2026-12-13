@@ -1,0 +1,26 @@
+# Render Blueprint: one free web service and one free Postgres database for the demo.
+# Free Postgres expires 30 days after creation; upgrade it or recreate it to keep the demo running.
+services:
+  - type: web
+    name: po-approval
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci && npm run build
+    # Free services have no pre-deploy step or shell, so the schema and demo data are applied at start.
+    # Both steps are safe to repeat: the seed only runs when the database is empty.
+    startCommand: npm run db:prepare && npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: po-approval-db
+          property: connectionString
+
+databases:
+  - name: po-approval-db
+    plan: free
+    region: oregon
+    databaseName: po_approval
