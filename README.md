@@ -73,12 +73,15 @@ Use **Acting as** in the header to switch people.
 5. **Jordan Lee** proposes a DOA change on the DOA matrix page, then **Emerson Clark** approves it.
 6. **Audit trail** shows every step and confirms the hash chain is intact.
 
-## Assumptions to confirm
+## Confirmed design decisions
+
+Confirmed by the site controller on 13 Dec 2026:
 
 - Site 3100 is Seneca Falls and uses a Site Purchasing Manager but no Local Purchasing Manager or Regional Supply Chain Manager.
 - The Board step is not added for intercompany POs (the intercompany footnote caps approval at the Plant GM).
 - Approvals are sequential, lowest limit first. Roles that share a limit approve one after the other.
-- POs under an approved capital PAR are out of scope for this version.
+
+Still open: POs under an approved capital PAR are out of scope for this version.
 
 ## Project layout
 
