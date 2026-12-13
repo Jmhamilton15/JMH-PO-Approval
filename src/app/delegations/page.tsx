@@ -1,3 +1,4 @@
+import { appToday } from "@/lib/sod";
 import { prisma } from "@/lib/db";
 import { delegationActive } from "@/lib/sod";
 import { dOnly, dt } from "@/lib/format";
@@ -12,7 +13,7 @@ export default async function Delegations({ searchParams }: { searchParams: Prom
     prisma.user.findMany({ where: { id: { not: me.id } }, orderBy: { name: "asc" } }),
     prisma.delegation.findMany({ orderBy: { createdAt: "desc" }, include: { delegator: { include: { roles: { include: { site: true } } } }, delegate: true } }),
   ]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = appToday();
   const approverRoles = me.roles.filter((r) => r.role !== "DOA_ADMIN" && r.role !== "SITE_MEMBER");
   return (
     <>

@@ -38,10 +38,14 @@ export const covers = (x: Assignment, siteId: string, siteBu: string) =>
 const holds = (a: Assignment[], userId: string, role: string, siteId: string, siteBu: string) =>
   a.some((x) => x.userId === userId && x.role === role && covers(x, siteId, siteBu));
 
+/** The company's calendar date (YYYY-MM-DD). Delegations start and end on whole local days, not UTC days. */
+export const APP_TIMEZONE = process.env.APP_TIMEZONE || "America/New_York";
+export const appToday = (now = new Date()) => now.toLocaleDateString("en-CA", { timeZone: APP_TIMEZONE });
+
 /** Same-day comparison on calendar dates (delegations are whole days, inclusive). */
 export function delegationActive(d: ActiveDelegation, today: Date): boolean {
   if (d.revokedAt) return false;
-  const t = today.toISOString().slice(0, 10);
+  const t = appToday(today);
   return d.startsOn.toISOString().slice(0, 10) <= t && t <= d.endsOn.toISOString().slice(0, 10);
 }
 

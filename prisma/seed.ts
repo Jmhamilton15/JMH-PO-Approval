@@ -1,11 +1,11 @@
 // Demo data. All people are fictional. Run with `npm run db:reset`.
-import { PrismaClient } from "@prisma/client";
+import "dotenv/config";
 import { createDelegation } from "../src/lib/admin-service";
 import { audit } from "../src/lib/audit";
 import { DoaConfig, FT_DOA_V5 } from "../src/lib/doa";
 import { actOnPo, reclassifyPo, requestChange, requestInfo, submitPo } from "../src/lib/po-service";
 
-const prisma = new PrismaClient();
+import { prisma } from "../src/lib/db";
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 

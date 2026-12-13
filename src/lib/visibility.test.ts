@@ -69,3 +69,12 @@ describe("PO visibility", () => {
     expect(canView(v("d", [], del("2026-12-10", "2026-12-20", null, "DOA_ADMIN", null)), c, today)).toBe(false);
   });
 });
+
+describe("delegation dates use the company's local day", () => {
+  it("a delegation ending today is still active at 8 pm Eastern (already tomorrow in UTC)", async () => {
+    const { delegationActive } = await import("./sod");
+    const d = { delegatorId: "a", delegateId: "b", startsOn: new Date("2026-12-10"), endsOn: new Date("2026-12-13"), revokedAt: null };
+    expect(delegationActive(d, new Date("2026-12-14T01:00:00Z"))).toBe(true);
+    expect(delegationActive(d, new Date("2026-12-14T06:00:00Z"))).toBe(false);
+  });
+});

@@ -104,6 +104,7 @@ free database expires 30 days after creation (upgrade it to keep the data).
 2. In Render, open the po-approval service, go to **Environment**, and add:
    - `RESEND_API_KEY`: the key from Resend
    - `EMAIL_REDIRECT_TO`: your address (every demo email goes here, marked with who it was for)
+   - `APP_TIMEZONE` (optional, default `America/New_York`): the local day used for delegation start and end dates
    - `CRON_SECRET`: any long random string
 3. For daily reminders, add two GitHub repository secrets (Settings > Secrets and variables > Actions):
    `APP_URL` (your Render link) and `CRON_SECRET` (same value as in Render). The "Approval reminders"

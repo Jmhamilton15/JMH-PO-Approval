@@ -11,6 +11,7 @@ import { fromFormData } from "@/lib/attachments";
 import { dispatch, notifyLatest, runReminders } from "@/lib/notify";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/db";
+import { userCanViewPo } from "@/lib/access";
 
 /** Email problems never block an approval; they show in the outbox instead. */
 const notify = (poId: string) => notifyLatest(poId).catch((e) => console.error("notify failed", e));
@@ -19,13 +20,23 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const s = (f: FormData, k: string) => String(f.get(k) ?? "");
 
 export async function switchUser(form: FormData) {
-  (await cookies()).set("uid", s(form, "uid"), { httpOnly: true, sameSite: "lax", path: "/" });
-  redirect(s(form, "back") || "/");
+  const user = await prisma.user.findUnique({ where: { id: s(form, "uid") }, select: { id: true } });
+  if (user) (await cookies()).set("uid", user.id, { httpOnly: true, sameSite: "lax", path: "/", secure: process.env.NODE_ENV === "production" });
+  // Only same-site paths, so the switcher can't be used to bounce people to another website.
+  const back = s(form, "back");
+  redirect(back.startsWith("/") && !back.startsWith("//") && !back.startsWith("/\\") ? back : "/");
 }
 
 export async function submitPoAction(_prev: { error?: string; split?: SplitCheck } | undefined, form: FormData) {
   const user = await requireUser();
-  const lines: LineInput[] = JSON.parse(s(form, "lines") || "[]");
+  let lines: LineInput[] = [];
+  try {
+    const parsed = JSON.parse(s(form, "lines") || "[]");
+    if (Array.isArray(parsed)) lines = parsed;
+  } catch {
+    return { error: "The line items could not be read. Refresh the page and try again." };
+  }
+  const copiedFromId = s(form, "copiedFromId");
   let id: string;
   try {
     const po = await submitPo(user, {
@@ -45,7 +56,7 @@ export async function submitPoAction(_prev: { error?: string; split?: SplitCheck
       neededBy: s(form, "neededBy"),
       splitReason: s(form, "splitReason"),
       newVendorName: s(form, "newVendorName"),
-      copiedFromId: s(form, "copiedFromId") || undefined,
+      copiedFromId: copiedFromId && (await userCanViewPo(user, copiedFromId)) ? copiedFromId : undefined,
       confidential: s(form, "confidential") === "on",
       lines: lines.map((l) => ({ ...l, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })),
     }, await fromFormData(form));

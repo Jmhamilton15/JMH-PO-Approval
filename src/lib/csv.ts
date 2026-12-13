@@ -44,4 +44,4 @@ export async function posToCsv(where: { id?: string | { in: string[] }; status?:
 }
 
 export const csvResponse = (body: string, name: string) =>
-  new Response(body, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"` } });
+  new Response(body, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name.replace(/[^A-Za-z0-9._-]/g, "_")}"` } });

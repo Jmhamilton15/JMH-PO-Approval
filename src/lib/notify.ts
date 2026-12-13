@@ -2,7 +2,7 @@
 // Resend when RESEND_API_KEY is set. EMAIL_REDIRECT_TO sends every email to one address instead of the
 // real recipient (for demos with made-up users); the intended recipient is shown in the email.
 import { businessDaysBetween } from "./business-days";
-import { covers } from "./sod";
+import { appToday, covers } from "./sod";
 import { prisma } from "./db";
 import { ROLE_LABELS } from "./doa";
 import { DEMO_SLOT, demoBanner, renderEmailHtml } from "./email-html";
@@ -65,13 +65,13 @@ export async function currentApprovers(poId: string): Promise<(Recipient & { via
   for (const s of po.steps) if (s.status === "APPROVED" && s.revision === step.revision) [s.actedById, s.onBehalfOfId].forEach((x) => x && blocked.add(x));
   const holders = (await prisma.roleAssignment.findMany({ where: { role: step.role, OR: [{ siteId: null }, { siteId: po.siteId }] }, include: { user: true } }))
     .filter((h) => covers(h, po.siteId, po.site.bu));
-  const today = new Date(new Date().toISOString().slice(0, 10));
+  const today = new Date(appToday());
   const out: (Recipient & { via?: string })[] = [];
   for (const h of holders) {
     if (blocked.has(h.userId)) continue;
     out.push({ id: h.userId, name: h.user.name, email: h.user.email });
     const dels = await prisma.delegation.findMany({
-      where: { delegatorId: h.userId, revokedAt: null, startsOn: { lte: new Date() }, endsOn: { gte: today } },
+      where: { delegatorId: h.userId, revokedAt: null, startsOn: { lte: today }, endsOn: { gte: today } },
       include: { delegate: true },
     });
     for (const d of dels) if (!blocked.has(d.delegateId)) out.push({ id: d.delegateId, name: d.delegate.name, email: d.delegate.email, via: h.user.name });

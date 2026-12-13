@@ -8,16 +8,18 @@
     "start": "next start",
     "db:push": "prisma db push && npm run db:setup",
     "db:seed": "tsx prisma/seed.ts",
-    "db:reset": "prisma db push --force-reset --skip-generate && npm run db:setup && tsx prisma/seed.ts",
+    "db:reset": "prisma db push --force-reset && npm run db:setup && tsx prisma/seed.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "db:setup": "prisma db execute --file prisma/setup.sql --schema prisma/schema.prisma",
-    "db:pre-push": "prisma db execute --file prisma/pre-push.sql --schema prisma/schema.prisma",
-    "db:prepare": "npm run db:pre-push && prisma db push --skip-generate && npm run db:setup && tsx prisma/seed.ts"
+    "db:setup": "prisma db execute --file prisma/setup.sql",
+    "db:pre-push": "prisma db execute --file prisma/pre-push.sql",
+    "db:prepare": "npm run db:pre-push && prisma db push && npm run db:setup && tsx prisma/seed.ts"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
-    "next": "^15.5.29",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "dotenv": "^18.0.10",
+    "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -25,9 +27,12 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "prisma": "^6.19.3",
+    "prisma": "^7.10.1",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "effect": "3.22.6"
   }
 }
