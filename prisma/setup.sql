@@ -16,3 +16,14 @@ CREATE TRIGGER audit_event_no_update BEFORE UPDATE OR DELETE ON "AuditEvent"
 DROP TRIGGER IF EXISTS audit_event_no_truncate ON "AuditEvent";
 CREATE TRIGGER audit_event_no_truncate BEFORE TRUNCATE ON "AuditEvent"
   FOR EACH STATEMENT EXECUTE FUNCTION audit_event_immutable();
+
+-- Attachments are evidence: no edits or deletes once stored.
+CREATE OR REPLACE FUNCTION attachment_immutable() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'Attachments cannot be changed or deleted';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS attachment_no_update ON "Attachment";
+CREATE TRIGGER attachment_no_update BEFORE UPDATE OR DELETE ON "Attachment"
+  FOR EACH ROW EXECUTE FUNCTION attachment_immutable();

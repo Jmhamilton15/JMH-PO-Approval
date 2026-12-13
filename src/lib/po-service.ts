@@ -3,6 +3,7 @@ import { audit } from "./audit";
 import { prisma, Tx } from "./db";
 import { computeRoute, DoaConfig, ROLE_LABELS, SpendType, toCents } from "./doa";
 import { canAct } from "./sod";
+import { attachmentProblems, storeAttachments, UploadFile } from "./attachments";
 
 type Actor = { id: string; name: string };
 
@@ -78,8 +79,8 @@ export function validatePoInput(input: PoInput): string[] {
 /** Line totals are always computed on the server, rounded to cents. */
 export const lineExtended = (l: LineInput) => Math.round(l.qty * l.unitPrice * 100) / 100;
 
-export async function submitPo(actor: Actor, input: PoInput) {
-  const errs = validatePoInput(input);
+export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[] = []) {
+  const errs = [...validatePoInput(input), ...attachmentProblems(files)];
   if (errs.length) throw new Error(errs.join(". "));
 
   return prisma.$transaction(async (tx) => {
@@ -174,6 +175,7 @@ export async function submitPo(actor: Actor, input: PoInput) {
         route: route.map((s) => s.role),
       },
     });
+    await storeAttachments(tx, actor, po.id, reqNumber, files);
     return po;
   });
 }
@@ -295,3 +297,19 @@ export async function eligibleApprovers(poId: string) {
 }
 
 export const roleLabel = (r: string) => ROLE_LABELS[r] ?? r;
+
+/** While a PO is pending, the requester or the approver it is waiting on can add supporting files. */
+export async function addAttachments(actor: Actor, poId: string, files: UploadFile[]) {
+  if (!files.length) throw new Error("Choose at least one file");
+  const errs = attachmentProblems(files);
+  if (errs.length) throw new Error(errs.join(". "));
+  return prisma.$transaction(async (tx) => {
+    const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId } });
+    if (po.status !== "PENDING") throw new Error("Files can only be added while the PO is pending");
+    if (po.requesterId !== actor.id) {
+      const { decision } = await decisionFor(actor.id, poId, tx);
+      if (!decision.ok) throw new Error("Only the requester or the current approver can add files");
+    }
+    await storeAttachments(tx, actor, po.id, po.reqNumber, files);
+  });
+}

@@ -17,6 +17,9 @@ how the process would work. It runs on sample data with fictional people.
   can only be lower than the FT limit.
 - **Delegation** with named delegate, date range and reason, replacing the letter or e-mail the DOA requires.
   Approvals made by a delegate are recorded as "X on behalf of Y".
+- **Attachments** such as quotes and specs, added when the requisition is raised or while it is pending
+  (by the requester or the approver it is waiting on). Up to 10 MB per file; PDF, image, Office, CSV, text and
+  e-mail files only. Files are always downloaded, never shown inline.
 - **Printable PO** in the current form's layout with the full electronic approval record, and **CSV export**
   of approved POs (one row per line) for keying or loading into the ERP.
 
@@ -31,6 +34,7 @@ how the process would work. It runs on sample data with fictional people.
 | Audit trail | Every action is logged. The database rejects UPDATE, DELETE and TRUNCATE on the log, and each event is SHA-256 hash-chained to the previous one. The Audit trail page verifies the chain. |
 | DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
 | Access changes | Granting or removing an approval role is requested by one DOA Administrator and applied only after a different one approves. Neither can be the person whose access changes. Full history kept. |
+| Supporting evidence | Attachments cannot be changed or deleted (database trigger), and each file's SHA-256 fingerprint is in the audit log. |
 | Delegation evidence | Delegations are recorded with dates and reason, and can be revoked. |
 
 ## What production would still need
@@ -38,7 +42,8 @@ how the process would work. It runs on sample data with fictional people.
 - Company sign-in (SSO, e.g. Microsoft Entra ID) instead of the demo role switcher, and role assignments fed from HR / org data.
 - IT general controls: an IT owner, access reviews, change management on the code, backups, environment separation.
 - ERP integration (or confirmation that SAP ONE workflow covers the site), vendor and GL master data from the ERP.
-- E-mail notifications and reminders, attachments (quotes), and PO change orders (re-approval on increase).
+- Attachments in object storage (e.g. S3 or Azure Blob) instead of the database, with virus scanning.
+- E-mail notifications and reminders, and PO change orders (re-approval on increase).
 - Admin screens for vendors and GL accounts (seeded data only today), and a periodic access review report.
 
 ## Run it locally
@@ -61,6 +66,8 @@ npm test                      # DOA routing and segregation-of-duties tests
 `render.yaml` is a Render Blueprint that creates a free web service and a free Postgres database.
 In Render choose **New > Blueprint**, pick this repository, and apply. On each start the app updates the
 schema and loads the demo data if the database is empty.
+
+Attachments are stored in the database, so they survive restarts on the free tier, but they count toward its 1 GB limit.
 
 Free tier limits: the app sleeps after 15 minutes without traffic and takes about a minute to wake, and the
 free database expires 30 days after creation (upgrade it to keep the data).

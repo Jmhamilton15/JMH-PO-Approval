@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { dOnly, dt, fmtData, STATUS_CLASS, usd } from "@/lib/format";
 import { decisionFor, eligibleApprovers, relatedDirectPos, roleLabel } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
-import { actAction, cancelAction } from "@/app/actions";
+import { actAction, addAttachmentsAction, cancelAction } from "@/app/actions";
 
 export default async function PoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { id } = await params;
@@ -19,6 +19,11 @@ export default async function PoPage({ params, searchParams }: { params: Promise
     },
   });
   if (!po) notFound();
+  const attachments = await prisma.attachment.findMany({
+    where: { poId: po.id },
+    orderBy: { uploadedAt: "asc" },
+    select: { id: true, fileName: true, size: true, sha256: true, uploadedAt: true, uploadedBy: { select: { name: true } } },
+  });
   const [{ decision }, eligible, related, events] = await Promise.all([
     decisionFor(me.id, po.id),
     eligibleApprovers(po.id),
@@ -123,6 +128,36 @@ export default async function PoPage({ params, searchParams }: { params: Promise
             <tr className="total"><td colSpan={6}>Total commitment</td><td className="num">{usd(po.total)}</td></tr>
           </tbody>
         </table>
+      </div>
+      <div className="card">
+        <h2>Attachments ({attachments.length})</h2>
+        {attachments.length ? (
+          <table className="grid">
+            <thead><tr><th>File</th><th className="num">Size</th><th>Added by</th><th>When</th><th>SHA-256</th></tr></thead>
+            <tbody>
+              {attachments.map((a) => (
+                <tr key={a.id}>
+                  <td><a href={`/po/${po.id}/attachments/${a.id}`}>{a.fileName}</a></td>
+                  <td className="num">{a.size < 1024 * 1024 ? `${Math.max(1, Math.round(a.size / 1024))} KB` : `${(a.size / 1048576).toFixed(1)} MB`}</td>
+                  <td>{a.uploadedBy.name}</td>
+                  <td>{dt(a.uploadedAt)}</td>
+                  <td><code className="hash">{a.sha256.slice(0, 12)}…</code></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted">No files attached.</p>
+        )}
+        {po.status === "PENDING" && (po.requesterId === me.id || decision.ok) && (
+          <form action={addAttachmentsAction} className="noprint" style={{ marginTop: 12 }}>
+            <input type="hidden" name="poId" value={po.id} />
+            <label>Add files (up to 5, 10 MB each). Files can't be removed once added.
+              <input type="file" name="files" multiple required accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.tif,.tiff,.doc,.docx,.xls,.xlsx,.csv,.txt,.msg,.eml,.ppt,.pptx" />
+            </label>
+            <button className="secondary">Upload</button>
+          </form>
+        )}
       </div>
       <div className="card">
         <h2>Audit history</h2>

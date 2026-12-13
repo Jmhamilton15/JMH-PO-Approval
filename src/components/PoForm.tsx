@@ -111,6 +111,14 @@ export default function PoForm({ defaultSiteId, sites, vendors, gls, config }: P
       </div>
 
       <div className="card">
+        <h2>Attachments</h2>
+        <label>Quotes, specs or other support (up to 5 files, 10 MB each)
+          <input type="file" name="files" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.tif,.tiff,.doc,.docx,.xls,.xlsx,.csv,.txt,.msg,.eml,.ppt,.pptx" />
+        </label>
+        <p className="muted">Files can't be changed or deleted once submitted. They become part of the approval record.</p>
+      </div>
+
+      <div className="card">
         <h2>Approval route preview</h2>
         {route.length ? (
           <ol>
