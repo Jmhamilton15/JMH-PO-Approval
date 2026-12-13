@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { ROLE_LABELS, SITE_ROLES } from "@/lib/doa";
+import { BU_ROLES, ROLE_LABELS, SITE_ROLES } from "@/lib/doa";
 import { dt } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { addPersonAction, requestRoleChangeAction, reviewRoleChangeAction } from "@/app/actions";
@@ -16,7 +16,9 @@ export default async function People({ searchParams }: { searchParams: Promise<{
     prisma.roleChange.findMany({ orderBy: { proposedAt: "desc" }, include: { user: true, site: true, proposedBy: true, reviewedBy: true } }),
   ]);
   const pending = changes.filter((c) => c.status === "PENDING");
-  const roleText = (role: string, site?: { code: string } | null) => `${ROLE_LABELS[role]}${site ? ` (${site.code})` : ""}`;
+  const roleText = (role: string, site?: { code: string } | null, bu?: string | null) =>
+    `${ROLE_LABELS[role]}${site ? ` (${site.code})` : bu ? ` (${bu} BU)` : ""}`;
+  const bus = [...new Set(sites.map((s) => s.bu).filter(Boolean))].sort();
 
   return (
     <>
@@ -38,7 +40,7 @@ export default async function People({ searchParams }: { searchParams: Promise<{
                 <tr key={c.id}>
                   <td>{c.action === "GRANT" ? "Grant" : "Remove"}</td>
                   <td>{c.user.name}</td>
-                  <td>{roleText(c.role, c.site)}</td>
+                  <td>{roleText(c.role, c.site, c.bu)}</td>
                   <td>{c.reason}</td>
                   <td>{c.proposedBy.name}<br /><span className="muted">{dt(c.proposedAt)}</span></td>
                   <td>
@@ -84,13 +86,19 @@ export default async function People({ searchParams }: { searchParams: Promise<{
               <label>Role
                 <select name="role" required defaultValue="">
                   <option value="">Choose…</option>
-                  {Object.entries(ROLE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}{SITE_ROLES.includes(k) ? " (site role)" : ""}</option>)}
+                  {Object.entries(ROLE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}{SITE_ROLES.includes(k) ? " (site role)" : BU_ROLES.includes(k) ? " (BU role)" : ""}</option>)}
                 </select>
               </label>
               <label>Site (site roles only)
                 <select name="siteId" defaultValue="">
-                  <option value="">All sites</option>
+                  <option value="">Not a site role</option>
                   {sites.map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
+                </select>
+              </label>
+              <label>Business unit (BU CFO and BU President only)
+                <select name="bu" defaultValue="">
+                  <option value="">Not a BU role</option>
+                  {bus.map((b) => <option key={b} value={b}>{b}</option>)}
                 </select>
               </label>
               <label>Reason<input name="reason" placeholder="New hire, role change, leaver…" required /></label>
@@ -119,7 +127,7 @@ export default async function People({ searchParams }: { searchParams: Promise<{
               <tr key={u.id}>
                 <td>{u.name}</td>
                 <td>{u.title}</td>
-                <td>{u.roles.length ? u.roles.map((r) => roleText(r.role, r.site)).join(", ") : <span className="muted">Requester only</span>}</td>
+                <td>{u.roles.length ? u.roles.map((r) => roleText(r.role, r.site, r.bu)).join(", ") : <span className="muted">Requester only</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -136,7 +144,7 @@ export default async function People({ searchParams }: { searchParams: Promise<{
                 <td><span className={STATUS[c.status]}>{c.status}</span></td>
                 <td>{c.action === "GRANT" ? "Grant" : "Remove"}</td>
                 <td>{c.user.name}</td>
-                <td>{roleText(c.role, c.site)}</td>
+                <td>{roleText(c.role, c.site, c.bu)}</td>
                 <td>{c.reason}</td>
                 <td>{c.proposedBy.name}<br /><span className="muted">{dt(c.proposedAt)}</span></td>
                 <td>{c.reviewedBy?.name ?? "—"}{c.reviewComment && <div className="muted">“{c.reviewComment}”</div>}<br /><span className="muted">{dt(c.reviewedAt)}</span></td>

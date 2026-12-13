@@ -13,6 +13,8 @@ model Site {
   id          String           @id @default(cuid())
   code        String           @unique
   name        String
+  /// Business unit. BU CFO and BU President approve only for sites in their BU.
+  bu          String           @default("")
   address     String
   roles       RoleAssignment[]
   orders      PurchaseOrder[]
@@ -46,10 +48,12 @@ model RoleAssignment {
   userId String
   role   String
   siteId String?
+  /// For BU-level roles: the business unit this person approves for.
+  bu     String?
   user   User    @relation(fields: [userId], references: [id])
   site   Site?   @relation(fields: [siteId], references: [id])
 
-  @@unique([userId, role, siteId])
+  @@unique([userId, role, siteId, bu])
 }
 
 model Vendor {
@@ -68,6 +72,8 @@ model DoaVersion {
   versionNo    Int             @unique
   status       String // PENDING | ACTIVE | SUPERSEDED | REJECTED
   config       Json
+  /// Set when the change adds or edits a site: { code, name, bu, address, isNew }.
+  siteChange   Json?
   changeNote   String
   proposedById String
   proposedAt   DateTime        @default(now())
@@ -200,6 +206,7 @@ model RoleChange {
   userId        String
   role          String
   siteId        String?
+  bu            String?
   reason        String
   status        String // PENDING | APPLIED | REJECTED
   proposedById  String

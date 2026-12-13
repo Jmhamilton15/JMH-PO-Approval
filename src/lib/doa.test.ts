@@ -3,7 +3,7 @@ import { businessDaysBetween } from "./business-days";
 import { detectSplit } from "./split";
 import { isPureReduction, sameLines } from "./change";
 import { attachmentProblems } from "./attachments";
-import { roleChangeProblems } from "./admin-service";
+import { roleChangeProblems, siteProblems } from "./admin-service";
 import { computeRoute, DoaConfig, FT_DOA_V5, validateConfig } from "./doa";
 import { canAct } from "./sod";
 
@@ -72,9 +72,9 @@ describe("config validation", () => {
 describe("segregation of duties", () => {
   const assignments = [
     { userId: "ctrl", role: "SITE_CONTROLLER", siteId: "s1" },
-    { userId: "cfo", role: "BU_CFO", siteId: null },
+    { userId: "cfo", role: "BU_CFO", siteId: null, bu: "Industrial Process" },
   ];
-  const step = { role: "SITE_CONTROLLER", status: "PENDING", siteId: "s1", requesterId: "req", priorSignerIds: [] as string[] };
+  const step = { role: "SITE_CONTROLLER", status: "PENDING", siteId: "s1", siteBu: "Industrial Process", requesterId: "req", priorSignerIds: [] as string[] };
   const today = new Date("2026-12-13T12:00:00Z");
   const del = { delegatorId: "ctrl", delegateId: "deputy", startsOn: new Date("2026-12-10"), endsOn: new Date("2026-12-20"), revokedAt: null };
 
@@ -92,6 +92,27 @@ describe("segregation of duties", () => {
   });
   it("delegate who raised the PO cannot approve it", () =>
     expect(canAct("deputy", { ...step, requesterId: "deputy" }, assignments, [del], today).ok).toBe(false));
+  it("BU officer approves only in their own BU", () => {
+    const cfoStep = { ...step, role: "BU_CFO" };
+    expect(canAct("cfo", cfoStep, assignments, [], today).ok).toBe(true);
+    expect(canAct("cfo", { ...cfoStep, siteId: "s9", siteBu: "Industrial Process" }, assignments, [], today).ok).toBe(true);
+    expect(canAct("cfo", { ...cfoStep, siteBu: "Other BU" }, assignments, [], today).ok).toBe(false);
+  });
+  it("a delegate of a BU officer is limited to that BU too", () => {
+    const d = { ...del, delegatorId: "cfo" };
+    expect(canAct("deputy", { ...step, role: "BU_CFO", siteBu: "Other BU" }, assignments, [d], today).ok).toBe(false);
+  });
+});
+
+describe("site setup rules", () => {
+  const site = { code: "4200", name: "New Plant", bu: "Industrial Process", address: "", isNew: true };
+  it("valid new site", () => expect(siteProblems(site, ["3100"])).toEqual([]));
+  it("code must be new and well formed", () => {
+    expect(siteProblems({ ...site, code: "3100" }, ["3100"]).length).toBe(1);
+    expect(siteProblems({ ...site, code: "a b" }, []).length).toBe(1);
+  });
+  it("name and BU are required", () => expect(siteProblems({ ...site, name: " ", bu: "" }, []).length).toBe(2));
+  it("an edit must name an existing site", () => expect(siteProblems({ ...site, isNew: false }, ["3100"]).length).toBe(1));
 });
 
 describe("role change rules", () => {
@@ -100,6 +121,11 @@ describe("role change rules", () => {
   it("cannot change own access", () => expect(roleChangeProblems({ ...base, subjectId: "admin" }).length).toBe(1));
   it("site role needs a site", () => expect(roleChangeProblems({ ...base, siteId: null }).length).toBe(1));
   it("global role takes no site", () => expect(roleChangeProblems({ ...base, role: "FT_CFO" }).length).toBe(1));
+  it("BU role needs a BU and no site", () => {
+    expect(roleChangeProblems({ ...base, role: "BU_CFO", siteId: null }).length).toBe(1);
+    expect(roleChangeProblems({ ...base, role: "BU_CFO", siteId: null, bu: "Industrial Process" })).toEqual([]);
+    expect(roleChangeProblems({ ...base, role: "FT_CFO", siteId: null, bu: "Industrial Process" }).length).toBe(1);
+  });
   it("no duplicate grant or missing revoke", () => {
     expect(roleChangeProblems({ ...base, alreadyHeld: true }).length).toBe(1);
     expect(roleChangeProblems({ ...base, action: "REVOKE" }).length).toBe(1);

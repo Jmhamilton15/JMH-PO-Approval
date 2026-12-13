@@ -3,8 +3,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { addPerson, attestAccessReview, createDelegation, proposeDoa, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
-import { DoaConfig, SpendType } from "@/lib/doa";
+import { addPerson, attestAccessReview, createDelegation, proposeDoa, proposeSiteChange, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
+import { DoaConfig, OPTIONAL_ROLES, SpendType } from "@/lib/doa";
 import { actOnPo, activeDoa, reclassifyPo, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
 import type { SplitCheck } from "@/lib/split";
 import { fromFormData } from "@/lib/attachments";
@@ -102,22 +102,36 @@ export async function proposeDoaAction(form: FormData) {
     for (const st of ["DIRECT", "INDIRECT"] as SpendType[]) {
       config.matrices[st] = config.matrices[st].map((e) => ({ ...e, limit: Number(form.get(`m.${st}.${e.role}`) ?? e.limit) }));
     }
-    for (const code of Object.keys(config.sites)) {
-      const site = config.sites[code];
-      site.optionalRoles = ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "REGIONAL_SCM"].filter((r) => form.get(`opt.${code}.${r}`) === "on");
-      site.limitOverrides = {};
-      for (const st of ["DIRECT", "INDIRECT"] as SpendType[]) {
-        for (const e of config.matrices[st]) {
-          const raw = s(form, `ov.${code}.${st}.${e.role}`).trim();
-          if (raw) (site.limitOverrides[st] ??= {})[e.role] = Number(raw);
-        }
-      }
-    }
     await proposeDoa(user, config, s(form, "changeNote"));
   } catch (e) {
     redirect(`/doa?error=${encodeURIComponent(msg(e))}`);
   }
   redirect("/doa?ok=Change proposed. A different DOA Administrator must approve it before it takes effect.");
+}
+
+export async function proposeSiteAction(form: FormData) {
+  const user = await requireUser();
+  const isNew = s(form, "isNew") === "1";
+  const code = s(form, "code").trim().toUpperCase();
+  try {
+    const current = await activeDoa();
+    const limitOverrides: DoaConfig["sites"][string]["limitOverrides"] = {};
+    for (const st of ["DIRECT", "INDIRECT"] as SpendType[]) {
+      for (const e of current.config.matrices[st]) {
+        const raw = s(form, `ov.${st}.${e.role}`).trim();
+        if (raw) (limitOverrides[st] ??= {})[e.role] = Number(raw);
+      }
+    }
+    await proposeSiteChange(
+      user,
+      { code, name: s(form, "name"), bu: s(form, "bu"), address: s(form, "address"), isNew },
+      { optionalRoles: OPTIONAL_ROLES.filter((r) => form.get(`opt.${r}`) === "on"), limitOverrides },
+      s(form, "changeNote"),
+    );
+  } catch (e) {
+    redirect(`/sites?error=${encodeURIComponent(msg(e))}${isNew ? "" : `&edit=${encodeURIComponent(code)}`}#form`);
+  }
+  redirect(`/sites?ok=${encodeURIComponent(`Site ${code} submitted. A different DOA Administrator must approve it on the DOA matrix page.`)}`);
 }
 
 export async function reviewDoaAction(decision: "approve" | "reject", form: FormData) {
@@ -174,6 +188,7 @@ export async function requestRoleChangeAction(form: FormData) {
       userId: s(form, "userId"),
       role: s(form, "role"),
       siteId: s(form, "siteId") || null,
+      bu: s(form, "bu") || null,
       reason: s(form, "reason"),
     });
   } catch (e) {

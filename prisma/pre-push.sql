@@ -28,3 +28,28 @@ BEGIN
     DROP TABLE IF EXISTS "GlAccount";
   END IF;
 END $$;
+
+-- 2026-12: sites carry a business unit, and BU-level roles are tied to a BU.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'Site')
+     AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'Site' AND column_name = 'bu') THEN
+    ALTER TABLE "Site" ADD COLUMN "bu" TEXT NOT NULL DEFAULT '';
+    -- Both demo sites sit in the Industrial Process BU, so the existing BU officers keep covering them.
+    UPDATE "Site" SET "bu" = 'Industrial Process';
+    ALTER TABLE "RoleAssignment" ADD COLUMN IF NOT EXISTS "bu" TEXT;
+    UPDATE "RoleAssignment" SET "bu" = 'Industrial Process' WHERE "role" IN ('BU_CFO', 'BU_PRESIDENT');
+    ALTER TABLE "RoleChange" ADD COLUMN IF NOT EXISTS "bu" TEXT;
+    UPDATE "RoleChange" SET "bu" = 'Industrial Process' WHERE "role" IN ('BU_CFO', 'BU_PRESIDENT');
+  END IF;
+END $$;
+
+-- The role uniqueness rule now includes the BU. Swapping the index here keeps `db push` from
+-- stopping on its data-loss warning (no rows are affected).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'RoleAssignment' AND column_name = 'bu') THEN
+    DROP INDEX IF EXISTS "RoleAssignment_userId_role_siteId_key";
+    CREATE UNIQUE INDEX IF NOT EXISTS "RoleAssignment_userId_role_siteId_bu_key" ON "RoleAssignment"("userId", "role", "siteId", "bu");
+  END IF;
+END $$;
