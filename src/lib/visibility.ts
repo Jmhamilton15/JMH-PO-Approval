@@ -8,8 +8,6 @@
 import { type ActiveDelegation, type Assignment, covers, delegationActive } from "./sod";
 
 export const ADMIN_ROLE = "DOA_ADMIN";
-/** Grants visibility of a site's POs without any approval authority. */
-export const MEMBER_ROLE = "SITE_MEMBER";
 
 export interface Viewer {
   id: string;

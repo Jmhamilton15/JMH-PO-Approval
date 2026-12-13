@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { audit } from "./audit";
 import { prisma, Tx } from "./db";
 import { computeRoute, DoaConfig, ROLE_LABELS, SpendType, toCents } from "./doa";
-import { canAct, covers } from "./sod";
+import { appToday, canAct, covers } from "./sod";
 import { attachmentProblems, storeAttachments, UploadFile } from "./attachments";
 import { detectSplit, SPLIT_WINDOW_DAYS, SplitCheck } from "./split";
 import { isPureReduction, linesTotal, sameLines, SimpleLine } from "./change";
@@ -81,6 +81,8 @@ export class SplitReasonRequired extends Error {
   }
 }
 
+const MAX_LINES = 100;
+
 export function validatePoInput(input: PoInput): string[] {
   const errs: string[] = [];
   if (!input.siteId) errs.push("Site is required");
@@ -91,9 +93,16 @@ export function validatePoInput(input: PoInput): string[] {
   if (!input.costCenter?.trim()) errs.push("Cost center is required");
   if (!input.justification?.trim()) errs.push("Business justification is required");
   if (!input.lines.length) errs.push("Add at least one line");
-  input.lines.forEach((l, i) => {
-    if (!(l.qty > 0)) errs.push(`Line ${i + 1}: quantity must be more than zero`);
-    if (!(l.unitPrice >= 0)) errs.push(`Line ${i + 1}: unit price must be zero or more`);
+  if (input.lines.length > MAX_LINES) errs.push(`At most ${MAX_LINES} lines per requisition`);
+  const tooLong = (v: string | undefined, max: number) => (v?.length ?? 0) > max;
+  if (tooLong(input.justification, 4000)) errs.push("Business justification is too long (4,000 characters at most)");
+  for (const k of ["glAccount", "costCenter", "projectCode", "fobPoint", "freightTerms", "paymentTerms", "shipVia", "quoteRef", "newVendorName"] as const)
+    if (tooLong(input[k], 200)) errs.push(`${k} is too long (200 characters at most)`);
+  input.lines.slice(0, MAX_LINES).forEach((l, i) => {
+    // Number.isFinite also rejects NaN and Infinity, which would otherwise reach the database.
+    if (!(Number.isFinite(l.qty) && l.qty > 0 && l.qty <= 1e9)) errs.push(`Line ${i + 1}: quantity must be more than zero`);
+    if (!(Number.isFinite(l.unitPrice) && l.unitPrice >= 0 && l.unitPrice <= 1e10)) errs.push(`Line ${i + 1}: unit price must be zero or more`);
+    if (tooLong(l.description, 1000) || tooLong(l.partNo, 100) || tooLong(l.uom, 20)) errs.push(`Line ${i + 1}: text is too long`);
     if (!l.description?.trim()) errs.push(`Line ${i + 1}: description is required`);
     if (!l.uom?.trim()) errs.push(`Line ${i + 1}: unit of measure is required`);
   });
@@ -473,7 +482,7 @@ export async function eligibleApprovers(poId: string) {
     if (blocked.includes(h.userId) || signed.includes(h.userId)) continue;
     out.push({ name: h.user.name });
     const dels = await prisma.delegation.findMany({
-      where: { delegatorId: h.userId, revokedAt: null, startsOn: { lte: new Date() }, endsOn: { gte: new Date(new Date().toISOString().slice(0, 10)) } },
+      where: { delegatorId: h.userId, revokedAt: null, startsOn: { lte: new Date(appToday()) }, endsOn: { gte: new Date(appToday()) } },
       include: { delegate: true },
     });
     for (const d of dels) if (!blocked.includes(d.delegateId)) out.push({ name: d.delegate.name, via: h.user.name });
