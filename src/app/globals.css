@@ -46,3 +46,40 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin:0; }
 .actions { display:flex; gap:8px; flex-wrap:wrap; }
 code.hash { font-size:11px; color: var(--muted); }
 @media print { header.top, .demo-banner, .noprint { display:none !important; } body { background:#fff; } main { margin:0; max-width:none; } .card { border:0; } }
+
+/* ---------- Phones and small tablets ---------- */
+.card { overflow-x: auto; }
+@media (max-width: 760px) {
+  body { font-size: 15px; }
+  header.top { padding: 8px 12px; gap: 8px; flex-direction: column; align-items: stretch; }
+  header.top > * { min-width: 0; max-width: 100%; }
+  header.top nav { flex: none; width: 100%; flex-wrap: nowrap; overflow-x: auto; gap: 14px; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  header.top nav a { font-size: 14px; }
+  .switcher { width: 100%; }
+  .switcher > span { display: none; }
+  .switcher select { flex: 1; max-width: none; min-width: 0; }
+  .demo-banner { padding: 4px 12px; font-size: 11px; }
+  main { margin: 12px auto; padding: 0 10px; }
+  .card { padding: 12px; }
+  h1 { font-size: 18px; }
+  .row { gap: 0; }
+  .row > * { flex-basis: 100%; min-width: 0; }
+  .row.kpis { gap: 8px; }
+  .row.kpis > * { flex-basis: calc(50% - 4px); margin-bottom: 0; }
+  dl.kv { grid-template-columns: 110px 1fr; }
+  input, select, textarea { font-size: 16px; } /* stops iOS zooming into fields */
+  button, .btn { padding: 10px 14px; }
+  .actions > * { flex: 1 1 auto; text-align: center; }
+
+  /* Tables marked "stack" turn each row into a small card, with column names as labels. */
+  table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100% !important; }
+  table.stack thead { display: none; }
+  table.stack tr { border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; padding: 6px 8px; background: #fff; }
+  table.stack tr:nth-child(even) td { background: transparent; }
+  table.stack td { border: 0; padding: 3px 0; text-align: left !important; display: flex; gap: 8px; }
+  table.stack td::before { content: attr(data-label); flex: 0 0 105px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  table.stack td[data-label=""]::before, table.stack td:not([data-label])::before { display: none; }
+  table.stack tr.total { background: #E9EDF4; border: 1px solid #333; display: flex; justify-content: space-between; }
+  table.stack tr.total td { border: 0; width: auto !important; background: transparent; }
+  table.stack td input { margin-top: 0; }
+}
