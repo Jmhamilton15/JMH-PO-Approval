@@ -24,8 +24,6 @@ how the process would work. It runs on sample data with fictional people.
 - **Split-purchase check.** When other POs to the same vendor at the same site in the last 30 days would,
   together, need a higher approver than the new PO alone, the requester must explain why they are separate.
   The flag and explanation are shown to every approver and kept on the PO.
-- **Approved vendors only.** Buyers request new vendors; the Vendor Master (AP) approves them, and nobody can
-  approve a vendor they requested. Blocking a vendor stops new POs at once; reactivation goes back through approval.
 - **Attachments** such as quotes and specs, added when the requisition is raised or while it is pending
   (by the requester or the approver it is waiting on). Up to 10 MB per file; PDF, image, Office, CSV, text and
   e-mail files only. Files are always downloaded, never shown inline.
@@ -44,7 +42,6 @@ how the process would work. It runs on sample data with fictional people.
 | DOA change control | Limit changes are proposed as a new version and only take effect after a **different** DOA Administrator approves (maker-checker). Full version history kept. |
 | Access changes | Granting or removing an approval role is requested by one DOA Administrator and applied only after a different one approves. Neither can be the person whose access changes. Full history kept. |
 | Change control on POs | Increases re-route at the full new total, so a PO can't be approved low and raised later. The person who raised a change can't approve it. |
-| Vendor master | POs can only use approved vendors. Vendor setup is separated from purchasing and logged. |
 | Split purchases | Likely splits are flagged at submission, need a written reason, and are visible to approvers and in the audit log. |
 | Supporting evidence | Attachments cannot be changed or deleted (database trigger), and each file's SHA-256 fingerprint is in the audit log. |
 | Delegation evidence | Delegations are recorded with dates and reason, and can be revoked. |
@@ -95,8 +92,7 @@ Use **Acting as** in the header to switch people.
 4. **Riley Chen**'s second steel order at the sample site is routed on $110,000, the total with the first order on the same project.
 5. **Jordan Lee** proposes a DOA change on the DOA matrix page, then **Emerson Clark** approves it.
 6. **Jordan Lee** adds a person on People & roles and requests a role for them, then **Emerson Clark** approves it.
-7. **Jesse Alvarez** (Vendor Master) approves the vendor Dana Brooks requested on the Vendors page.
-8. **Audit trail** shows every step and confirms the hash chain is intact.
+7. **Audit trail** shows every step and confirms the hash chain is intact.
 
 ## Confirmed design decisions
 

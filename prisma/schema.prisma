@@ -37,8 +37,6 @@ model User {
   roleReviewed     RoleChange[]     @relation("rcReviewer")
   attachments      Attachment[]
   changeOrders     ChangeOrder[]
-  vendorsRequested Vendor[]         @relation("vendorRequester")
-  vendorsReviewed  Vendor[]         @relation("vendorReviewer")
 }
 
 /// A user holds a DOA role. siteId null means the role covers every site (BU, FT, ITT level).
@@ -59,18 +57,6 @@ model Vendor {
   name           String
   isIntercompany Boolean         @default(false)
   orders         PurchaseOrder[]
-  /// PENDING (requested) | APPROVED (usable on POs) | REJECTED | BLOCKED
-  status         String          @default("APPROVED")
-  address        String?
-  taxId          String?
-  requestReason  String?
-  requestedById  String?
-  requestedAt    DateTime?
-  reviewedById   String?
-  reviewedAt     DateTime?
-  statusNote     String?
-  requestedBy    User?           @relation("vendorRequester", fields: [requestedById], references: [id])
-  reviewedBy     User?           @relation("vendorReviewer", fields: [reviewedById], references: [id])
 }
 
 /// Spend type is fixed by the GL account so the requester cannot choose the approval chain.

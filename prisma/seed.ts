@@ -1,7 +1,6 @@
 // Demo data. All people are fictional. Run with `npm run db:reset`.
 import { PrismaClient } from "@prisma/client";
 import { createDelegation } from "../src/lib/admin-service";
-import { requestVendor } from "../src/lib/vendor-service";
 import { audit } from "../src/lib/audit";
 import { DoaConfig, FT_DOA_V5 } from "../src/lib/doa";
 import { actOnPo, requestChange, submitPo } from "../src/lib/po-service";
@@ -12,13 +11,6 @@ const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISO
 
 async function main() {
   if ((await prisma.user.count()) > 0) {
-    // Existing demo database: only add demo people that later features need.
-    if (!(await prisma.user.findUnique({ where: { email: "jesse.alvarez@example.com" } }))) {
-      await prisma.user.create({
-        data: { name: "Jesse Alvarez", title: "AP Supervisor (vendor master)", email: "jesse.alvarez@example.com", roles: { create: [{ role: "VENDOR_MASTER", siteId: null }] } },
-      });
-      console.log("Added demo Vendor Master.");
-    }
     console.log("Demo data already present; skipping seed.");
     return;
   }
@@ -52,7 +44,6 @@ async function main() {
     ["Reese Monroe", "ITT CEO", [["ITT_CEO", null]]],
     ["Skyler Grant", "FT Legal Counsel", [["FT_LEGAL", null]]],
     ["Corporate Secretary", "Records Board of Directors approval", [["BOARD", null]]],
-    ["Jesse Alvarez", "AP Supervisor (vendor master)", [["VENDOR_MASTER", null]]],
   ];
   const u: Record<string, { id: string; name: string; roles: { role: string }[] }> = {};
   for (const [name, title, roles] of people) {
@@ -121,12 +112,6 @@ async function main() {
       ).map(async ([number, name, isIntercompany]) => [number, await prisma.vendor.create({ data: { number, name, isIntercompany } })]),
     ),
   );
-
-  // A vendor request waiting for the Vendor Master.
-  await requestVendor(u["Dana Brooks"], {
-    number: "5004", name: "Finger Lakes Machining (sample)", isIntercompany: false,
-    address: "12 Sample Lane, Geneva, NY", taxId: "", reason: "Second source for 3196 back plate machining",
-  });
 
   // 1. The Fastenal requisition from the Excel template, with the total recomputed from the lines.
   const fastenal = await submitPo(u["Pat Morgan"], {
