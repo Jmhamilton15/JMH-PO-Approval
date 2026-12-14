@@ -5,7 +5,7 @@ import { isPureReduction, sameLines } from "./change";
 import { attachmentProblems } from "./attachments";
 import { roleChangeProblems, siteProblems } from "./admin-service";
 import { computeRoute, DoaConfig, FT_DOA_V5, validateConfig } from "./doa";
-import { canAct } from "./sod";
+import { canAct, reviewersLeft } from "./sod";
 
 const config: DoaConfig = {
   ...FT_DOA_V5,
@@ -207,5 +207,18 @@ describe("extra site reviewer", () => {
   });
   it("rejects a negative amount", () => {
     expect(validateConfig({ ...cfg, sites: { SF: { ...cfg.sites.SF, reviewAbove: -1 } } })).toContain("Site SF: the extra review amount must be zero or more");
+  });
+});
+
+describe("reviewersLeft", () => {
+  const a = [
+    { userId: "gm", role: "PLANT_GM", siteId: "s1" },
+    { userId: "ops", role: "SITE_MEMBER", siteId: "s1" },
+  ];
+  it("drops reviewers who approve elsewhere on the route, signed already, or raised the PO", () => {
+    expect(reviewersLeft(["gm", "ops"], a, ["SITE_CONTROLLER", "PLANT_GM"], "s1", "IP", [])).toEqual(["ops"]);
+    expect(reviewersLeft(["gm"], a, ["SITE_CONTROLLER", "PLANT_GM"], "s1", "IP", [])).toEqual([]);
+    expect(reviewersLeft(["gm"], a, ["BU_CFO"], "s1", "IP", [])).toEqual(["gm"]);
+    expect(reviewersLeft(["gm"], a, ["BU_CFO"], "s1", "IP", ["gm"])).toEqual([]);
   });
 });

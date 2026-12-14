@@ -79,7 +79,8 @@ export async function currentApprovers(poId: string): Promise<(Recipient & { via
   return out;
 }
 
-const SKIP = new Set(["ATTACHMENT_ADDED"]);
+// Events that follow another action in the same step and need no email of their own.
+const SKIP = new Set(["ATTACHMENT_ADDED", "REVIEW_SKIPPED"]);
 
 /** Queues the emails that follow from the latest action on a PO, then sends them. */
 export async function notifyLatest(poId: string) {
