@@ -77,3 +77,21 @@ export function canAct(
 
   return { ok: false, reason: "You do not hold this DOA role for this site or its business unit, and have no active delegation for it" };
 }
+
+/**
+ * Extra reviewers who still add something on a PO: not the people who raised it, not anyone who has
+ * already signed it, and not anyone who holds a DOA role on another step of the route (they see it
+ * as an approver anyway). When none are left, the review step is skipped.
+ */
+export function reviewersLeft(
+  reviewerIds: string[],
+  assignments: Assignment[],
+  routeRoles: string[],
+  siteId: string,
+  siteBu: string,
+  excludeIds: string[],
+): string[] {
+  return [...new Set(reviewerIds)].filter(
+    (id) => !excludeIds.includes(id) && !routeRoles.some((role) => holds(assignments, id, role, siteId, siteBu)),
+  );
+}

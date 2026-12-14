@@ -2,7 +2,7 @@ import { Prisma } from "../generated/prisma/client";
 import { audit } from "./audit";
 import { prisma, Tx } from "./db";
 import { computeRoute, DoaConfig, REVIEWER_ROLE, ROLE_LABELS, RouteStep, SpendType, toCents } from "./doa";
-import { appToday, canAct, covers } from "./sod";
+import { appToday, canAct, covers, reviewersLeft } from "./sod";
 import { attachmentProblems, storeAttachments, UploadFile } from "./attachments";
 import { detectSplit, SPLIT_WINDOW_DAYS, SplitCheck } from "./split";
 import { isPureReduction, linesTotal, sameLines, SimpleLine } from "./change";
@@ -122,14 +122,54 @@ async function pickFromSiteList(tx: Tx, site: { id: string; code: string }, kind
   return codeLabel(hit);
 }
 
+/** Reviewers at the site who would add something to this route (see reviewersLeft). */
+async function usefulReviewers(tx: Tx, site: { id: string; bu: string }, routeRoles: string[], excludeIds: string[]) {
+  const reviewers = await tx.roleAssignment.findMany({ where: { role: REVIEWER_ROLE, siteId: site.id }, select: { userId: true } });
+  if (!reviewers.length) return [];
+  const others = routeRoles.filter((r) => r !== REVIEWER_ROLE);
+  const assignments = await tx.roleAssignment.findMany({ where: { userId: { in: reviewers.map((r) => r.userId) }, role: { in: others } } });
+  return reviewersLeft(reviewers.map((r) => r.userId), assignments, others, site.id, site.bu, excludeIds);
+}
+
 /**
- * Drops the extra-review step when nobody at the site holds the reviewer role (other than the people
- * who raised the PO or change), so a PO never waits on a step no one can clear.
+ * Drops the extra-review step when no reviewer would add anything: nobody holds the role at the site,
+ * or every reviewer raised the PO or is already a DOA approver on this route. A PO never waits on a
+ * step no one can clear.
  */
-async function staffedRoute(tx: Tx, route: RouteStep[], siteId: string, excludeIds: string[]) {
+async function staffedRoute(tx: Tx, route: RouteStep[], site: { id: string; bu: string }, excludeIds: string[]) {
   if (!route.some((s) => s.role === REVIEWER_ROLE)) return route;
-  const holders = await tx.roleAssignment.count({ where: { role: REVIEWER_ROLE, siteId, userId: { notIn: excludeIds } } });
-  return holders ? route : route.filter((s) => s.role !== REVIEWER_ROLE);
+  const left = await usefulReviewers(tx, site, route.map((s) => s.role), excludeIds);
+  return left.length ? route : route.filter((s) => s.role !== REVIEWER_ROLE);
+}
+
+/**
+ * Opens the next step. If it is the extra review and every reviewer has since signed the PO or will
+ * sign it later as a DOA approver, the review is skipped (with the reason) and the step after it opens.
+ */
+async function openNext(
+  tx: Tx, actor: Actor,
+  po: { id: string; requesterId: string; reqNumber: string; site: { id: string; bu: string }; steps: { id: string; seq: number; role: string; status: string; revision: number; actedById: string | null; onBehalfOfId: string | null }[] },
+  revision: number, alsoExclude: string[] = [],
+) {
+  const waiting = po.steps.filter((s) => s.status === "WAITING" && s.revision === revision).sort((a, b) => a.seq - b.seq);
+  const next = waiting[0];
+  if (!next) return null;
+  if (next.role === REVIEWER_ROLE && waiting.length > 1) {
+    const signed = po.steps
+      .filter((s) => s.revision === revision && s.status === "APPROVED")
+      .flatMap((s) => [s.actedById, s.onBehalfOfId])
+      .filter((x): x is string => !!x);
+    const left = await usefulReviewers(tx, po.site, waiting.slice(1).map((s) => s.role), [po.requesterId, ...alsoExclude, ...signed]);
+    if (!left.length) {
+      const reason = "Skipped: the extra reviewer has already signed this PO or is a DOA approver on it";
+      await tx.approvalStep.update({ where: { id: next.id }, data: { status: "SKIPPED", comment: reason, actedAt: new Date() } });
+      await audit(tx, { actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: po.id, action: "REVIEW_SKIPPED", data: { reqNumber: po.reqNumber, step: next.seq, revision, reason } });
+      await tx.approvalStep.update({ where: { id: waiting[1].id }, data: { status: "PENDING" } });
+      return waiting[1];
+    }
+  }
+  await tx.approvalStep.update({ where: { id: next.id }, data: { status: "PENDING" } });
+  return next;
 }
 
 /** Line totals are always computed on the server, rounded to cents. */
@@ -157,7 +197,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
     const routingAmount = toCents(total + related.reduce((s, r) => s + Number(r.total), 0)) / 100;
 
     const routeInput = { spendType, amount: routingAmount, siteCode: site.code, isIntercompany: vendor.isIntercompany, isLegal };
-    const route = await staffedRoute(tx, computeRoute(doa.config, routeInput), site.id, [actor.id]);
+    const route = await staffedRoute(tx, computeRoute(doa.config, routeInput), site, [actor.id]);
 
     const recent = await tx.purchaseOrder.findMany({
       where: {
@@ -333,10 +373,8 @@ export async function actOnPo(actor: Actor, poId: string, action: "APPROVE" | "R
       await tx.approvalStep.updateMany({ where: { poId, status: "WAITING" }, data: { status: "SKIPPED" } });
       await tx.purchaseOrder.update({ where: { id: poId }, data: { status: "REJECTED", closedAt: new Date() } });
     } else {
-      const next = po.steps.find((s) => s.status === "WAITING");
-      if (next) {
-        await tx.approvalStep.update({ where: { id: next.id }, data: { status: "PENDING" } });
-      } else {
+      const next = await openNext(tx, actor, po, 0);
+      if (!next) {
         const [{ nextval }] = await tx.$queryRaw<{ nextval: bigint }[]>`SELECT nextval('po_seq')`;
         poNumber = `PO-${po.site.code}-${String(nextval).padStart(5, "0")}`;
         await tx.purchaseOrder.update({ where: { id: poId }, data: { status: "APPROVED", poNumber, closedAt: new Date() } });
@@ -413,7 +451,7 @@ export async function reclassifyPo(actor: Actor, poId: string, input: { spendTyp
     const route = await staffedRoute(
       tx,
       computeRoute(doa.config, { spendType, amount: routingAmount, siteCode: po.site.code, isIntercompany: po.isIntercompany, isLegal: input.isLegal }),
-      po.siteId,
+      po.site,
       [po.requesterId],
     );
     if (!route.length) throw new Error("The DOA produced no approvers for this PO. Check the DOA settings for this site.");
@@ -582,11 +620,7 @@ async function finishChangeStep(
     await tx.changeOrder.update({ where: { id: co.id }, data: { status: "REJECTED", closedAt: new Date() } });
     return;
   }
-  const next = po.steps.find((s) => s.status === "WAITING" && s.revision === co.revision);
-  if (next) {
-    await tx.approvalStep.update({ where: { id: next.id }, data: { status: "PENDING" } });
-    return;
-  }
+  if (await openNext(tx, actor, po, co.revision, [co.requesterId])) return;
   await applyChange(tx, po, co.revision, co.proposedLines as unknown as SimpleLine[], Number(co.newTotal), Number(co.routingAmount));
   await tx.changeOrder.update({ where: { id: co.id }, data: { status: "APPROVED", closedAt: new Date() } });
   await audit(tx, {
@@ -651,7 +685,7 @@ export async function requestChange(actor: Actor, poId: string, input: { reason:
       const steps = await staffedRoute(tx, computeRoute(doa.config, {
         spendType: po.spendType as SpendType, amount: routingAmount, siteCode: po.site.code,
         isIntercompany: po.isIntercompany, isLegal: po.isLegal,
-      }), po.siteId, [po.requesterId, actor.id]);
+      }), po.site, [po.requesterId, actor.id]);
       const start = Math.max(0, ...po.steps.map((s) => s.seq));
       await tx.approvalStep.createMany({
         data: steps.map((s, i) => ({

@@ -167,6 +167,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
                       {s.comment && <div className="muted">“{s.comment}”</div>}
                     </div>
                   )}
+                  {!s.actedBy && s.comment && <div className="muted">{s.comment}</div>}
                   {s.status === "PENDING" && openQ && <div><span className="tag amber">Paused for a question</span></div>}
                   {s.status === "PENDING" && !openQ && (
                     <div className="muted">
