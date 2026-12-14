@@ -20,6 +20,7 @@ const LINE = "#E4E8EF";
 
 const BADGES: Record<string, { label: string; bg: string; fg: string; cta: string }> = {
   APPROVAL_NEEDED: { label: "Action needed", bg: "#E8F0FB", fg: "#2F63A8", cta: "Review and approve" },
+  REVIEW_NEEDED: { label: "Review needed", bg: "#E8F0FB", fg: "#2F63A8", cta: "Review the PO" },
   INFO_PROVIDED: { label: "Answer received", bg: "#E8F0FB", fg: "#2F63A8", cta: "Review and approve" },
   REMINDER: { label: "Reminder", bg: "#FFF4E0", fg: "#9A5B00", cta: "Review and approve" },
   ESCALATION: { label: "Escalation", bg: "#FDECEC", fg: "#B42318", cta: "Open the PO" },

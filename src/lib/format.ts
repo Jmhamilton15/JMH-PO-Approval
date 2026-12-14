@@ -9,6 +9,7 @@ export const dOnly = (d: Date | null | undefined) =>
 export const STATUS_CLASS: Record<string, string> = {
   PENDING: "tag amber",
   APPROVED: "tag green",
+  REVIEWED: "tag blue",
   REJECTED: "tag red",
   CANCELLED: "tag gray",
   WAITING: "tag gray",

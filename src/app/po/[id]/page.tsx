@@ -6,6 +6,7 @@ import { canRequestChange, decisionFor, eligibleApprovers, needsClassificationCh
 import { requireUser } from "@/lib/session";
 import { userCanViewPo } from "@/lib/access";
 import type { SplitCheck } from "@/lib/split";
+import { REVIEWER_ROLE } from "@/lib/doa";
 import { actAction, addAttachmentsAction, answerInfoAction, cancelAction, reclassifyAction, requestInfoAction, withdrawChangeAction } from "@/app/actions";
 
 export default async function PoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -46,6 +47,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
   const answerer = openQ ? (openQ.step.revision ? changes.find((c) => c.revision === openQ.step.revision)?.requester ?? po.requester : po.requester) : null;
   const typeName = (t: string, legal: boolean) => `${t === "DIRECT" ? "Direct material" : "Indirect"}${legal ? " (legal)" : ""}`;
   const checkClass = needsClassificationCheck(po, openStep);
+  const isReview = openStep?.role === REVIEWER_ROLE;
   const requestedAs = typeName(po.requestedSpendType, po.requestedLegal);
 
   return (
@@ -160,7 +162,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
                   <div className="muted">{s.reason}</div>
                   {s.actedBy && (
                     <div>
-                      {s.status === "APPROVED" ? "Approved" : s.status === "SKIPPED" ? "Set aside" : "Rejected"} by {s.actedBy.name}
+                      {s.status === "APPROVED" ? "Approved" : s.status === "REVIEWED" ? "Reviewed (passed on)" : s.status === "SKIPPED" ? "Set aside" : "Rejected"} by {s.actedBy.name}
                       {s.onBehalfOf && <> on behalf of {s.onBehalfOf.name} (delegation)</>} · {dt(s.actedAt)}
                       {s.comment && <div className="muted">“{s.comment}”</div>}
                     </div>
@@ -168,7 +170,7 @@ export default async function PoPage({ params, searchParams }: { params: Promise
                   {s.status === "PENDING" && openQ && <div><span className="tag amber">Paused for a question</span></div>}
                   {s.status === "PENDING" && !openQ && (
                     <div className="muted">
-                      Can approve now: {eligible.length ? eligible.map((e) => (e.via ? `${e.name} (for ${e.via})` : e.name)).join(", ") : "nobody eligible; assign this role or a delegate"}
+                      {s.role === REVIEWER_ROLE ? "Can review now" : "Can approve now"}: {eligible.length ? eligible.map((e) => (e.via ? `${e.name} (for ${e.via})` : e.name)).join(", ") : "nobody eligible; assign this role or a delegate"}
                     </div>
                   )}
                 </div>
@@ -185,6 +187,22 @@ export default async function PoPage({ params, searchParams }: { params: Promise
                 which decides which DOA applies. Approving confirms it. If it&apos;s wrong, change it below and the PO re-routes.
               </div>
             )}
+            {isReview && (
+              <div className="note noprint" style={{ marginTop: 12 }}>
+                <strong>You&apos;re the extra reviewer.</strong> You can&apos;t approve or reject this PO, because it isn&apos;t a DOA approval.
+                If you have a concern, send it back with a question and it waits with you until the requester answers.
+                Otherwise pass it on to the next approver.
+              </div>
+            )}
+            {isReview ? (
+              <form className="noprint" style={{ marginTop: 12 }}>
+                <input type="hidden" name="poId" value={po.id} />
+                <label>Comment for the approvers (optional)<textarea name="comment" /></label>
+                <div className="actions">
+                  <button formAction={actAction.bind(null, "APPROVE")}>Pass it on{decision.onBehalfOfId ? " (as delegate)" : ""}</button>
+                </div>
+              </form>
+            ) : (
             <form className="noprint" style={{ marginTop: 12 }}>
               <input type="hidden" name="poId" value={po.id} />
               <label>Comment (required to reject)<textarea name="comment" /></label>
@@ -195,7 +213,8 @@ export default async function PoPage({ params, searchParams }: { params: Promise
                 <button formAction={actAction.bind(null, "REJECT")} className="danger">Reject</button>
               </div>
             </form>
-            <details className="noprint" style={{ marginTop: 12 }}>
+            )}
+            <details className="noprint" style={{ marginTop: 12 }} open={isReview}>
               <summary>Need more information? Send it back with a question</summary>
               <form action={requestInfoAction} style={{ marginTop: 8 }}>
                 <input type="hidden" name="poId" value={po.id} />

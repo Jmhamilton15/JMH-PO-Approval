@@ -20,7 +20,14 @@ export const ROLE_LABELS: Record<string, string> = {
   BOARD: "Board of Directors",
   DOA_ADMIN: "DOA Administrator",
   SITE_MEMBER: "Site member (sees the site's POs)",
+  SITE_REVIEWER: "Extra reviewer (can hold, can't approve)",
 };
+
+/**
+ * Not a DOA role. A site can add an extra reviewer to POs above an amount it sets. The reviewer
+ * can pass the PO on or send it back for information, but has no approval authority.
+ */
+export const REVIEWER_ROLE = "SITE_REVIEWER";
 
 /** Roles marked "(If applicable)" in the DOA. A site turns them on in its settings. */
 export const OPTIONAL_ROLES = ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "REGIONAL_SCM"];
@@ -36,6 +43,8 @@ export interface SiteRules {
   optionalRoles: string[];
   /** Stricter local limits. An override may only lower a limit, never raise it. */
   limitOverrides: Partial<Record<SpendType, Record<string, number>>>;
+  /** POs above this amount also go to the site's extra reviewer. Unset means no extra review. */
+  reviewAbove?: number;
 }
 
 export interface DoaConfig {
@@ -141,6 +150,15 @@ export function computeRoute(config: DoaConfig, input: RouteInput): RouteStep[] 
     steps[steps.length - 1].reason = "Final approval: intercompany stops at Plant / General Manager";
   }
 
+  const reviewAbove = config.sites[input.siteCode]?.reviewAbove;
+  if (reviewAbove !== undefined && reviewAbove !== null && amount > toCents(reviewAbove) && steps.length) {
+    // After the site's approvers and before BU, regional, FT or ITT approvers. When the route ends
+    // at the site, just before the final approver, so the reviewer sees it before it is issued.
+    const firstAboveSite = steps.findIndex((s) => !SITE_ROLES.includes(s.role));
+    const at = firstAboveSite >= 0 ? firstAboveSite : steps.length - 1;
+    steps.splice(at, 0, { role: REVIEWER_ROLE, limit: null, reason: `Extra site review for POs over ${fmtUsd(reviewAbove)} (can hold, can't approve)` });
+  }
+
   if (!input.isIntercompany && amount > toCents(config.boardThreshold)) {
     steps.push({ role: "BOARD", limit: null, reason: `Purchases over ${fmtUsd(config.boardThreshold)} require Board approval` });
   }
@@ -173,6 +191,8 @@ export function validateConfig(config: DoaConfig): string[] {
         else if (lim > base.limit) errors.push(`Site ${code}: ${st} ${role} local limit ${fmtUsd(lim)} is higher than FT's ${fmtUsd(base.limit)}; local limits can only be stricter`);
       }
     }
+    if (site.reviewAbove !== undefined && site.reviewAbove !== null && !(Number.isFinite(site.reviewAbove) && site.reviewAbove >= 0))
+      errors.push(`Site ${code}: the extra review amount must be zero or more`);
   }
   return errors;
 }
@@ -185,4 +205,4 @@ export function fmtUsd(n: number): string {
 export const BU_ROLES = ["BU_CFO", "BU_PRESIDENT"];
 
 /** Roles held at one site. All other roles cover every site (BU, FT, ITT level). */
-export const SITE_ROLES = ["BUYER", "LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "SITE_CONTROLLER", "PLANT_GM", "SITE_MEMBER"];
+export const SITE_ROLES = ["BUYER", "LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "SITE_CONTROLLER", "PLANT_GM", "SITE_MEMBER", "SITE_REVIEWER"];

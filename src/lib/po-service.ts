@@ -1,7 +1,7 @@
 import { Prisma } from "../generated/prisma/client";
 import { audit } from "./audit";
 import { prisma, Tx } from "./db";
-import { computeRoute, DoaConfig, ROLE_LABELS, SpendType, toCents } from "./doa";
+import { computeRoute, DoaConfig, REVIEWER_ROLE, ROLE_LABELS, RouteStep, SpendType, toCents } from "./doa";
 import { appToday, canAct, covers } from "./sod";
 import { attachmentProblems, storeAttachments, UploadFile } from "./attachments";
 import { detectSplit, SPLIT_WINDOW_DAYS, SplitCheck } from "./split";
@@ -122,6 +122,16 @@ async function pickFromSiteList(tx: Tx, site: { id: string; code: string }, kind
   return codeLabel(hit);
 }
 
+/**
+ * Drops the extra-review step when nobody at the site holds the reviewer role (other than the people
+ * who raised the PO or change), so a PO never waits on a step no one can clear.
+ */
+async function staffedRoute(tx: Tx, route: RouteStep[], siteId: string, excludeIds: string[]) {
+  if (!route.some((s) => s.role === REVIEWER_ROLE)) return route;
+  const holders = await tx.roleAssignment.count({ where: { role: REVIEWER_ROLE, siteId, userId: { notIn: excludeIds } } });
+  return holders ? route : route.filter((s) => s.role !== REVIEWER_ROLE);
+}
+
 /** Line totals are always computed on the server, rounded to cents. */
 export const lineExtended = (l: LineInput) => Math.round(l.qty * l.unitPrice * 100) / 100;
 
@@ -147,7 +157,7 @@ export async function submitPo(actor: Actor, input: PoInput, files: UploadFile[]
     const routingAmount = toCents(total + related.reduce((s, r) => s + Number(r.total), 0)) / 100;
 
     const routeInput = { spendType, amount: routingAmount, siteCode: site.code, isIntercompany: vendor.isIntercompany, isLegal };
-    const route = computeRoute(doa.config, routeInput);
+    const route = await staffedRoute(tx, computeRoute(doa.config, routeInput), site.id, [actor.id]);
 
     const recent = await tx.purchaseOrder.findMany({
       where: {
@@ -293,12 +303,14 @@ export async function actOnPo(actor: Actor, poId: string, action: "APPROVE" | "R
   return prisma.$transaction(async (tx) => {
     const { step, decision } = await decisionFor(actor.id, poId, tx);
     if (!step || !decision.ok) throw new Error(decision.ok ? "Nothing to approve" : decision.reason);
+    const review = step.role === REVIEWER_ROLE;
+    if (review && action === "REJECT") throw new Error("The extra reviewer can't reject a PO. Send it back for information instead.");
 
     // Conditional update guards against two people acting on the same step at once.
     const updated = await tx.approvalStep.updateMany({
       where: { id: step.id, status: "PENDING" },
       data: {
-        status: action === "APPROVE" ? "APPROVED" : "REJECTED",
+        status: review ? "REVIEWED" : action === "APPROVE" ? "APPROVED" : "REJECTED",
         actedById: actor.id,
         onBehalfOfId: decision.onBehalfOfId,
         actedAt: new Date(),
@@ -308,7 +320,7 @@ export async function actOnPo(actor: Actor, poId: string, action: "APPROVE" | "R
     if (updated.count !== 1) throw new Error("This step was already acted on. Refresh the page.");
 
     const po = await loadPoForAction(tx, poId);
-    const confirms = action === "APPROVE" && step.revision === 0 && !po.classificationConfirmedAt;
+    const confirms = action === "APPROVE" && !review && step.revision === 0 && !po.classificationConfirmedAt;
     if (confirms) {
       await tx.purchaseOrder.update({ where: { id: poId }, data: { classificationConfirmedById: actor.id, classificationConfirmedAt: new Date() } });
     }
@@ -340,7 +352,7 @@ export async function actOnPo(actor: Actor, poId: string, action: "APPROVE" | "R
       actor: actor.name,
       entity: "PurchaseOrder",
       entityId: poId,
-      action: action === "APPROVE" ? "STEP_APPROVED" : "STEP_REJECTED",
+      action: review ? "STEP_REVIEWED" : action === "APPROVE" ? "STEP_APPROVED" : "STEP_REJECTED",
       data: {
         reqNumber: po.reqNumber, step: step.seq, role: step.role, onBehalfOf: onBehalfName, comment: comment.trim() || null,
         ...(confirms ? { confirmedClassification: { spendType: po.spendType, legal: po.isLegal } } : {}),
@@ -364,8 +376,9 @@ export async function cancelPo(actor: Actor, poId: string, reason: string) {
 }
 
 /** The first approver confirms the requester's direct/indirect and legal choice. Later approvers don't. */
-export function needsClassificationCheck(po: { classificationConfirmedAt: Date | null }, step: { revision: number } | null) {
-  return !!step && step.revision === 0 && !po.classificationConfirmedAt;
+export function needsClassificationCheck(po: { classificationConfirmedAt: Date | null }, step: { revision: number; role: string } | null) {
+  // The extra reviewer has no approval authority, so the check waits for the first real approver.
+  return !!step && step.revision === 0 && step.role !== REVIEWER_ROLE && !po.classificationConfirmedAt;
 }
 
 /**
@@ -397,7 +410,12 @@ export async function reclassifyPo(actor: Actor, poId: string, input: { spendTyp
       ? await relatedDirectPos(tx, { siteId: po.siteId, vendorId: po.vendorId, projectCode: po.projectCode, excludeId: po.id })
       : [];
     const routingAmount = toCents(total + related.reduce((sum, r) => sum + Number(r.total), 0)) / 100;
-    const route = computeRoute(doa.config, { spendType, amount: routingAmount, siteCode: po.site.code, isIntercompany: po.isIntercompany, isLegal: input.isLegal });
+    const route = await staffedRoute(
+      tx,
+      computeRoute(doa.config, { spendType, amount: routingAmount, siteCode: po.site.code, isIntercompany: po.isIntercompany, isLegal: input.isLegal }),
+      po.siteId,
+      [po.requesterId],
+    );
     if (!route.length) throw new Error("The DOA produced no approvers for this PO. Check the DOA settings for this site.");
     const start = Math.max(0, ...po.steps.map((x) => x.seq));
     await tx.approvalStep.createMany({
@@ -556,7 +574,7 @@ async function finishChangeStep(
   const onBehalf = onBehalfOfId ? (await tx.user.findUnique({ where: { id: onBehalfOfId } }))?.name ?? null : null;
   await audit(tx, {
     actorId: actor.id, actor: actor.name, entity: "PurchaseOrder", entityId: po.id,
-    action: action === "APPROVE" ? "CHANGE_STEP_APPROVED" : "CHANGE_STEP_REJECTED",
+    action: step.role === REVIEWER_ROLE ? "CHANGE_STEP_REVIEWED" : action === "APPROVE" ? "CHANGE_STEP_APPROVED" : "CHANGE_STEP_REJECTED",
     data: { poNumber: po.poNumber, revision: co.revision, step: step.seq, role: step.role, onBehalfOf: onBehalf, comment: comment.trim() || null },
   });
   if (action === "REJECT") {
@@ -630,10 +648,10 @@ export async function requestChange(actor: Actor, poId: string, input: { reason:
     if (reduction) {
       await applyChange(tx, po, revision, after, newTotal, routingAmount);
     } else {
-      const steps = computeRoute(doa.config, {
+      const steps = await staffedRoute(tx, computeRoute(doa.config, {
         spendType: po.spendType as SpendType, amount: routingAmount, siteCode: po.site.code,
         isIntercompany: po.isIntercompany, isLegal: po.isLegal,
-      });
+      }), po.siteId, [po.requesterId, actor.id]);
       const start = Math.max(0, ...po.steps.map((s) => s.seq));
       await tx.approvalStep.createMany({
         data: steps.map((s, i) => ({

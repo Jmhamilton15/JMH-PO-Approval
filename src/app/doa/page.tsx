@@ -53,7 +53,7 @@ export default async function DoaPage({ searchParams }: { searchParams: Promise<
         <h2>Site settings</h2>
         <p className="muted">Add or change sites on the <Link href="/sites">Sites</Link> page.</p>
         <table className="grid">
-          <thead><tr><th>Site</th><th>BU</th><th>Optional roles in use</th><th>Stricter local limits</th></tr></thead>
+          <thead><tr><th>Site</th><th>BU</th><th>Optional roles in use</th><th>Stricter local limits</th><th>Extra reviewer</th></tr></thead>
           <tbody>
             {sites.map((s) => {
               const r = cfg.sites[s.code];
@@ -64,6 +64,7 @@ export default async function DoaPage({ searchParams }: { searchParams: Promise<
                   <td>{s.bu}</td>
                   <td>{r?.optionalRoles.map((x) => ROLE_LABELS[x]).join(", ") || "None"}</td>
                   <td>{ov.join("; ") || "None (FT minimums apply)"}</td>
+                  <td>{r?.reviewAbove != null ? `POs over ${usd0(r.reviewAbove)}` : "None"}</td>
                 </tr>
               );
             })}

@@ -56,7 +56,11 @@ export async function proposeSiteChange(actor: Actor, site: SiteRecord, rules: S
   if (errs.length) throw new Error(errs.join(". "));
   const active = await prisma.doaVersion.findFirstOrThrow({ where: { status: "ACTIVE" } });
   const config = structuredClone(active.config as unknown as DoaConfig);
-  config.sites[record.code] = { optionalRoles: rules.optionalRoles.filter((r) => OPTIONAL_ROLES.includes(r)), limitOverrides: rules.limitOverrides };
+  config.sites[record.code] = {
+    optionalRoles: rules.optionalRoles.filter((r) => OPTIONAL_ROLES.includes(r)),
+    limitOverrides: rules.limitOverrides,
+    ...(rules.reviewAbove !== undefined ? { reviewAbove: rules.reviewAbove } : {}),
+  };
   return proposeDoa(actor, config, changeNote, record);
 }
 
