@@ -4,7 +4,7 @@
 import { businessDaysBetween } from "./business-days";
 import { appToday, covers } from "./sod";
 import { prisma } from "./db";
-import { ROLE_LABELS } from "./doa";
+import { REVIEWER_ROLE, ROLE_LABELS } from "./doa";
 import { DEMO_SLOT, demoBanner, renderEmailHtml } from "./email-html";
 
 export const REMIND_AFTER_DAYS = Number(process.env.REMIND_AFTER_DAYS ?? 2);
@@ -103,8 +103,10 @@ export async function notifyLatest(poId: string) {
   switch (ev.action) {
     case "SUBMITTED":
     case "STEP_APPROVED":
+    case "STEP_REVIEWED":
     case "CHANGE_REQUESTED":
     case "CHANGE_STEP_APPROVED":
+    case "CHANGE_STEP_REVIEWED":
     case "RECLASSIFIED": {
       if (ev.action === "RECLASSIFIED") {
         const to = (data.to ?? {}) as { spendType?: string; legal?: boolean };
@@ -115,16 +117,19 @@ export async function notifyLatest(poId: string) {
       }
       if (!pending) break;
       const isChange = pending.revision > 0;
+      const review = pending.role === REVIEWER_ROLE;
       const approvers = await currentApprovers(poId);
       for (const a of approvers)
         await q([a], {
-          kind: "APPROVAL_NEEDED", poId, stepId: pending.id,
-          subject: `Approval needed: ${isChange ? "change to " : ""}${ref} (${money(isChange ? latestCo.newTotal : po.total)})`,
+          kind: review ? "REVIEW_NEEDED" : "APPROVAL_NEEDED", poId, stepId: pending.id,
+          subject: `${review ? "Review" : "Approval"} needed: ${isChange ? "change to " : ""}${ref} (${money(isChange ? latestCo.newTotal : po.total)})`,
           lines: [
-            `${isChange ? `A change order (rev ${pending.revision}) needs` : "A purchase requisition needs"} your approval as ${role(pending.role)}${a.via ? ` on behalf of ${a.via}` : ""}.`,
+            review
+              ? `${isChange ? `A change order (rev ${pending.revision}) is` : "A purchase requisition is"} waiting on your review as the site's extra reviewer${a.via ? ` (on behalf of ${a.via})` : ""}. Pass it on, or send it back with a question. You can't approve or reject it.`
+              : `${isChange ? `A change order (rev ${pending.revision}) needs` : "A purchase requisition needs"} your approval as ${role(pending.role)}${a.via ? ` on behalf of ${a.via}` : ""}.`,
             summary,
             isChange ? `Change: ${money(latestCo.oldTotal)} to ${money(latestCo.newTotal)}. Reason: ${latestCo.reason}` : `Justification: ${po.justification}`,
-            ...(!isChange && !po.classificationConfirmedAt
+            ...(!isChange && !review && !po.classificationConfirmedAt
               ? [`The requester classified this as ${po.spendType === "DIRECT" ? "direct material" : "indirect"}${po.isLegal ? " (legal)" : ""}. As first approver, please confirm or correct that.`]
               : []),
             ...(po.splitFlagged ? ["Flagged as a possible split purchase. Check the requester's explanation."] : []),
@@ -210,7 +215,7 @@ export async function runReminders(now = new Date()) {
           await queue([a], {
             kind: "REMINDER", poId: po.id, stepId: step.id, facts: poFacts(po, co?.newTotal),
             subject: `Reminder: ${ref} has waited ${waited} business days for you`,
-            lines: [`${ref} (${po.vendor.name}, ${money(po.total)}) is still waiting on your approval as ${role(step.role)}.`],
+            lines: [`${ref} (${po.vendor.name}, ${money(po.total)}) is still waiting on your ${step.role === REVIEWER_ROLE ? "review" : "approval"} as ${role(step.role)}.`],
           });
         reminders++;
       }

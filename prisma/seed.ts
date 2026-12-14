@@ -30,6 +30,7 @@ async function main() {
     ["Chris Patel", "Purchasing Manager, Seneca Falls", [["LOCAL_PURCHASING_MGR", sf.id], ["SITE_PURCHASING_MGR", sf.id]]],
     ["Jordan Lee", "Site Controller, Seneca Falls", [["SITE_CONTROLLER", sf.id], ["DOA_ADMIN", null]]],
     ["Sam Ortiz", "Plant Manager, Seneca Falls", [["PLANT_GM", sf.id]]],
+    ["Kendall Ross", "Operations Director, Seneca Falls (extra reviewer)", [["SITE_REVIEWER", sf.id], ["SITE_MEMBER", sf.id]]],
     ["Riley Chen", "Project Engineer, Sample Site", [["SITE_MEMBER", s2.id]]],
     ["Taylor Kim", "Buyer, Sample Site", [["BUYER", s2.id]]],
     ["Morgan Diaz", "Purchasing Manager, Sample Site", [["LOCAL_PURCHASING_MGR", s2.id], ["SITE_PURCHASING_MGR", s2.id]]],
@@ -62,7 +63,8 @@ async function main() {
   const config: DoaConfig = {
     ...FT_DOA_V5,
     sites: {
-      "3100": { optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR"], limitOverrides: {} },
+      // Seneca Falls also sends POs over $2,000 to an extra reviewer, who can hold them but not approve.
+      "3100": { optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR"], limitOverrides: {}, reviewAbove: 2_000 },
       // Demo of a stricter local DOA: indirect controller limit lowered from $10,000 to $5,000.
       "9100": {
         optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "REGIONAL_SCM"],
@@ -210,6 +212,7 @@ async function main() {
   });
   await actOnPo(u["Chris Patel"], repair.id, "APPROVE", "");
   await actOnPo(u["Jordan Lee"], repair.id, "APPROVE", "Budgeted in 2026 maintenance plan");
+  await actOnPo(u["Kendall Ross"], repair.id, "APPROVE", "Checked with maintenance; this is the press we discussed");
   await actOnPo(u["Blake Turner"], repair.id, "APPROVE", "Approved under delegation from Sam Ortiz");
   // 6b. Change order on the approved repair PO: the price went up, so it re-routes at the new total.
   await requestChange(u["Pat Morgan"], repair.id, {
@@ -242,6 +245,7 @@ async function main() {
     justification: "Cut-resistant gloves for the machining cell.",
     lines: [{ qty: 30, uom: "BX", partNo: "GLV-A4-L", description: "Cut level A4 gloves, large, box of 12", unitPrice: 96 }],
   });
+  await actOnPo(u["Kendall Ross"], gloves.id, "APPROVE", "");
   await reclassifyPo(u["Alex Rivera"], gloves.id, { spendType: "INDIRECT", isLegal: false, comment: "PPE for the shop floor, not material that goes into product. Use GL 6110." });
 
   console.log("Seeded demo data.");

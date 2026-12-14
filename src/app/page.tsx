@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { dt, STATUS_CLASS, usd } from "@/lib/format";
+import { REVIEWER_ROLE } from "@/lib/doa";
 import { decisionFor, needsClassificationCheck, roleLabel } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
 import Icon from "@/components/Icon";
@@ -40,8 +41,8 @@ function Chain({ po }: { po: Row }) {
   return (
     <div className="chain" aria-label="Approval chain">
       {steps.map((s) => (
-        <div key={s.id} className={`s ${s.status === "APPROVED" ? "done" : s.status === "PENDING" ? "now" : ""}`}>
-          <span className="dot">{s.status === "APPROVED" && <Icon name="check" size={12} />}</span>
+        <div key={s.id} className={`s ${s.status === "APPROVED" || s.status === "REVIEWED" ? "done" : s.status === "PENDING" ? "now" : ""}`}>
+          <span className="dot">{(s.status === "APPROVED" || s.status === "REVIEWED") && <Icon name="check" size={12} />}</span>
           {SHORT[s.role] ?? roleLabel(s.role)}
         </div>
       ))}
@@ -80,7 +81,7 @@ function WaitCard({ po }: { po: Row }) {
           <form>
             <input type="hidden" name="poId" value={po.id} />
             <input type="hidden" name="comment" value="" />
-            <button formAction={actAction.bind(null, "APPROVE")}><Icon name="check" size={16} />Approve</button>
+            <button formAction={actAction.bind(null, "APPROVE")}><Icon name="check" size={16} />{cur.role === REVIEWER_ROLE ? "Pass it on" : "Approve"}</button>
           </form>
         ) : (
           <Link className="btn" href={`/po/${po.id}`}>Review and decide</Link>

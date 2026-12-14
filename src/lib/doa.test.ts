@@ -174,3 +174,38 @@ describe("business days", () => {
   });
   it("less than a day is zero", () => expect(businessDaysBetween(new Date("2026-12-14T09:00:00Z"), new Date("2026-12-14T17:00:00Z"))).toBe(0));
 });
+
+describe("extra site reviewer", () => {
+  const cfg: DoaConfig = {
+    ...FT_DOA_V5,
+    sites: { SF: { optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR"], limitOverrides: {}, reviewAbove: 2_000 } },
+  };
+  const r = (amount: number, spendType: "DIRECT" | "INDIRECT", extra: Partial<Parameters<typeof computeRoute>[1]> = {}) =>
+    computeRoute(cfg, { amount, spendType, siteCode: "SF", isIntercompany: false, isLegal: false, ...extra }).map((s) => s.role);
+
+  it("skips POs at or below the amount", () => {
+    expect(r(2_000, "INDIRECT")).toEqual(["SITE_PURCHASING_MGR"]);
+  });
+  it("goes just before the final approver when the route stays at the site", () => {
+    expect(r(8_000, "INDIRECT")).toEqual(["SITE_PURCHASING_MGR", "SITE_REVIEWER", "SITE_CONTROLLER"]);
+    expect(r(60_000, "DIRECT")).toEqual(["BUYER", "SITE_REVIEWER", "LOCAL_PURCHASING_MGR"]);
+  });
+  it("goes after the site approvers and before BU or HQ", () => {
+    expect(r(30_000, "INDIRECT")).toEqual(["SITE_PURCHASING_MGR", "SITE_CONTROLLER", "PLANT_GM", "SITE_REVIEWER", "BU_CFO"]);
+    expect(r(300_000, "INDIRECT", { isLegal: true })).toEqual([
+      "SITE_PURCHASING_MGR", "SITE_CONTROLLER", "PLANT_GM", "SITE_REVIEWER", "BU_CFO", "BU_PRESIDENT", "FT_CFO", "FT_PRESIDENT", "FT_LEGAL",
+    ]);
+  });
+  it("stays before the Plant GM on intercompany POs", () => {
+    expect(r(3_000_000, "DIRECT", { isIntercompany: true }).slice(-2)).toEqual(["SITE_REVIEWER", "PLANT_GM"]);
+  });
+  it("does not count as a split purchase", () => {
+    expect(detectSplit(cfg, { amount: 1_500, spendType: "INDIRECT", siteCode: "SF", isIntercompany: false, isLegal: false }, [{ reqNumber: "R1", total: 1_000 }]))
+      .not.toBeNull(); // 2,500 crosses the $2,000 purchasing manager limit, which is a real split
+    expect(detectSplit(cfg, { amount: 3_000, spendType: "INDIRECT", siteCode: "SF", isIntercompany: false, isLegal: false }, [{ reqNumber: "R1", total: 1_000 }]))
+      .toBeNull();
+  });
+  it("rejects a negative amount", () => {
+    expect(validateConfig({ ...cfg, sites: { SF: { ...cfg.sites.SF, reviewAbove: -1 } } })).toContain("Site SF: the extra review amount must be zero or more");
+  });
+});

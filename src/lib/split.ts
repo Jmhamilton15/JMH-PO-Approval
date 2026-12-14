@@ -1,5 +1,5 @@
 // Split-purchase detection. Pure so it can be unit tested.
-import { computeRoute, DoaConfig, RouteInput } from "./doa";
+import { computeRoute, DoaConfig, REVIEWER_ROLE, RouteInput } from "./doa";
 
 export const SPLIT_WINDOW_DAYS = 30;
 
@@ -11,7 +11,7 @@ export interface SplitCheck {
 }
 
 const matrixSteps = (config: DoaConfig, input: RouteInput) =>
-  computeRoute(config, input).filter((s) => s.role !== "FT_LEGAL");
+  computeRoute(config, input).filter((s) => s.role !== "FT_LEGAL" && s.role !== REVIEWER_ROLE);
 
 /**
  * Flags a PO when it and other recent POs to the same vendor would, together, need more approvers

@@ -164,7 +164,11 @@ export async function proposeSiteAction(form: FormData) {
     await proposeSiteChange(
       user,
       { code, name: s(form, "name"), bu: s(form, "bu"), address: s(form, "address"), isNew },
-      { optionalRoles: OPTIONAL_ROLES.filter((r) => form.get(`opt.${r}`) === "on"), limitOverrides },
+      {
+        optionalRoles: OPTIONAL_ROLES.filter((r) => form.get(`opt.${r}`) === "on"),
+        limitOverrides,
+        reviewAbove: s(form, "reviewAbove").trim() ? Number(s(form, "reviewAbove")) : undefined,
+      },
       s(form, "changeNote"),
     );
   } catch (e) {
