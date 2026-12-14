@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { addPerson, attestAccessReview, createDelegation, proposeDoa, proposeSiteChange, replaceSiteCodes, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
+import { addPerson, attestAccessReview, createDelegation, proposeDoa, proposeSiteChange, replaceSiteCodes, setReviewAmount, requestRoleChange, reviewDoa, reviewRoleChange, revokeDelegation } from "@/lib/admin-service";
 import { DoaConfig, OPTIONAL_ROLES, SpendType } from "@/lib/doa";
 import { actOnPo, activeDoa, answerInfo, reclassifyPo, requestInfo, addAttachments, cancelPo, LineInput, requestChange, SplitReasonRequired, submitPo, withdrawChange } from "@/lib/po-service";
 import type { SplitCheck } from "@/lib/split";
@@ -164,11 +164,7 @@ export async function proposeSiteAction(form: FormData) {
     await proposeSiteChange(
       user,
       { code, name: s(form, "name"), bu: s(form, "bu"), address: s(form, "address"), isNew },
-      {
-        optionalRoles: OPTIONAL_ROLES.filter((r) => form.get(`opt.${r}`) === "on"),
-        limitOverrides,
-        reviewAbove: s(form, "reviewAbove").trim() ? Number(s(form, "reviewAbove")) : undefined,
-      },
+      { optionalRoles: OPTIONAL_ROLES.filter((r) => form.get(`opt.${r}`) === "on"), limitOverrides },
       s(form, "changeNote"),
     );
   } catch (e) {
@@ -201,6 +197,20 @@ export async function saveSiteCodesAction(form: FormData) {
     ? `${name} list for site ${site} saved: ${result.count} codes (${result.added.length} added, ${result.removed.length} removed, ${result.renamed.length} renamed).`
     : `${name} list for site ${site} removed. Requesters type it freely again.`;
   redirect(`${back}&ok=${encodeURIComponent(ok)}#${kind}`);
+}
+
+export async function setReviewAmountAction(form: FormData) {
+  const user = await requireUser();
+  const site = s(form, "site");
+  const raw = s(form, "clear") === "1" ? "" : s(form, "reviewAbove").trim();
+  const back = `/sites?codes=${encodeURIComponent(site)}`;
+  try {
+    await setReviewAmount(user, site, raw ? Number(raw) : null, s(form, "changeNote"));
+  } catch (e) {
+    redirect(`${back}&error=${encodeURIComponent(msg(e))}#review`);
+  }
+  revalidatePath("/sites");
+  redirect(`${back}&ok=${encodeURIComponent(raw ? `Site ${site}: POs over $${Number(raw).toLocaleString("en-US")} now also go to the extra reviewer.` : `Site ${site}: extra review turned off.`)}#review`);
 }
 
 export async function reviewDoaAction(decision: "approve" | "reject", form: FormData) {

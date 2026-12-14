@@ -15,7 +15,8 @@ async function main() {
     return;
   }
   const sf = await prisma.site.create({
-    data: { code: "3100", name: "Seneca Falls", bu: "Industrial Process", address: "ITT - Industrial Process\n240 Fall Street\nSeneca Falls, New York 13148" },
+    // POs over $2,000 also go to an extra reviewer, who can hold them but not approve.
+    data: { code: "3100", name: "Seneca Falls", bu: "Industrial Process", reviewAbove: 2000, address: "ITT - Industrial Process\n240 Fall Street\nSeneca Falls, New York 13148" },
   });
   const s2 = await prisma.site.create({
     data: { code: "9100", name: "Sample Site (demo)", bu: "Industrial Process", address: "Sample Site\n100 Example Road\nAnytown, USA" },
@@ -63,8 +64,7 @@ async function main() {
   const config: DoaConfig = {
     ...FT_DOA_V5,
     sites: {
-      // Seneca Falls also sends POs over $2,000 to an extra reviewer, who can hold them but not approve.
-      "3100": { optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR"], limitOverrides: {}, reviewAbove: 2_000 },
+      "3100": { optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR"], limitOverrides: {} },
       // Demo of a stricter local DOA: indirect controller limit lowered from $10,000 to $5,000.
       "9100": {
         optionalRoles: ["LOCAL_PURCHASING_MGR", "SITE_PURCHASING_MGR", "REGIONAL_SCM"],

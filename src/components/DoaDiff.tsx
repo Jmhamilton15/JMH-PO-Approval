@@ -20,10 +20,6 @@ export function Diff({ from, to, site }: { from: DoaConfig; to: DoaConfig; site?
       changes.push(`Site ${code} optional roles: ${(a?.optionalRoles ?? []).map((r) => ROLE_LABELS[r]).join(", ") || "none"} → ${b.optionalRoles.map((r) => ROLE_LABELS[r]).join(", ") || "none"}`);
     if (JSON.stringify(a?.limitOverrides ?? {}) !== JSON.stringify(b.limitOverrides ?? {}))
       changes.push(`Site ${code} local limits: ${JSON.stringify(a?.limitOverrides ?? {})} → ${JSON.stringify(b.limitOverrides)}`);
-    if ((a?.reviewAbove ?? null) !== (b.reviewAbove ?? null)) {
-      const show = (v?: number) => (v == null ? "none" : `POs over ${usd0(v)}`);
-      changes.push(`Site ${code} extra reviewer: ${show(a?.reviewAbove)} → ${show(b.reviewAbove)}`);
-    }
   }
   return changes.length ? <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul> : <p className="muted">No differences.</p>;
 }

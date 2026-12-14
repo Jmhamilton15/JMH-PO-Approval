@@ -5,7 +5,7 @@ import { usd0 } from "@/lib/format";
 import { activeDoa } from "@/lib/po-service";
 import { requireUser } from "@/lib/session";
 import type { SiteRecord } from "@/lib/admin-service";
-import { proposeSiteAction, saveSiteCodesAction } from "@/app/actions";
+import { proposeSiteAction, saveSiteCodesAction, setReviewAmountAction } from "@/app/actions";
 import { canEditSiteCodes, CodeKind, KIND_LABEL } from "@/lib/site-codes";
 
 const TYPES: [SpendType, string][] = [["DIRECT", "Direct material"], ["INDIRECT", "Indirect"]];
@@ -68,7 +68,9 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
                 <td data-label="BU">{s.bu || <span className="muted">Not set</span>}</td>
                 <td data-label="Optional roles">{cfg.sites[s.code]?.optionalRoles.map((x) => ROLE_LABELS[x]).join(", ") || "None"}</td>
                 <td data-label="Local limits">{limitsText(cfg.sites[s.code]) || "None (FT limits apply)"}</td>
-                <td data-label="Extra reviewer">{cfg.sites[s.code]?.reviewAbove != null ? `POs over ${usd0(cfg.sites[s.code].reviewAbove!)}` : "None"}</td>
+                <td data-label="Extra reviewer">
+                  <Link href={`/sites?codes=${encodeURIComponent(s.code)}#review`}>{s.reviewAbove !== null ? `POs over ${usd0(Number(s.reviewAbove))}` : "None"}</Link>
+                </td>
                 <td data-label="GL / cost centers">
                   <Link href={`/sites?codes=${encodeURIComponent(s.code)}#lists`}>
                     {(["GL", "CC"] as CodeKind[]).map((k) => (count(s.id, k) ? `${count(s.id, k)} ${k === "GL" ? "GL" : "CC"}` : `${k === "GL" ? "GL" : "CC"} free text`)).join(" · ")}
@@ -80,6 +82,35 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
           </tbody>
         </table>
       </div>
+
+      {listSite && (
+        <div className="card" id="review">
+          <h2>Extra reviewer: {listSite.code} {listSite.name}</h2>
+          <p className="muted" style={{ marginTop: -6 }}>
+            POs above this amount also go to the site&apos;s extra reviewer, after the site approvers and before BU or HQ approvers
+            (or just before the final approver when the PO stays at the site). The reviewer can send a PO back with a question but
+            can&apos;t approve or reject it. The amount saves at once and is recorded in the audit trail. Who the reviewer is
+            is the &quot;{ROLE_LABELS.SITE_REVIEWER}&quot; role on <Link href="/people">People &amp; roles</Link>, which a second administrator approves.
+          </p>
+          {isAdmin ? (
+            <form action={setReviewAmountAction}>
+              <input type="hidden" name="site" value={listSite.code} />
+              <div className="row">
+                <label style={{ maxWidth: 240 }}>Review POs over ($)
+                  <input type="number" min="0" step="1" name="reviewAbove" defaultValue={listSite.reviewAbove !== null ? Number(listSite.reviewAbove) : ""} placeholder="Off" />
+                </label>
+                <label>What is changing and why (required)<input name="changeNote" required maxLength={1000} /></label>
+              </div>
+              <div className="row">
+                <button>Save amount</button>
+                {listSite.reviewAbove !== null && <button className="secondary" name="clear" value="1">Turn extra review off</button>}
+              </div>
+            </form>
+          ) : (
+            <p>{listSite.reviewAbove !== null ? `POs over ${usd0(Number(listSite.reviewAbove))}.` : "Off."} <span className="muted">Only a DOA Administrator can change it.</span></p>
+          )}
+        </div>
+      )}
 
       {listSite && (
         <div className="card" id="lists">
@@ -166,16 +197,6 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
                 </div>
               ))}
             </div>
-            <h3>Extra reviewer</h3>
-            <p className="muted">
-              POs above this amount also go to the site&apos;s extra reviewer, after the site approvers and before BU or HQ approvers
-              (or just before the final approver when the PO stays at the site). The reviewer can send a PO back for information but
-              can&apos;t approve it. Give someone the &quot;{ROLE_LABELS.SITE_REVIEWER}&quot; role for this site on the People &amp; roles page.
-              Leave blank for no extra review.
-            </p>
-            <label style={{ maxWidth: 260 }}>Review POs over ($)
-              <input type="number" min="0" step="1" name="reviewAbove" defaultValue={rules.reviewAbove ?? ""} />
-            </label>
             <label>What is changing and why (required)<textarea name="changeNote" required /></label>
             <button>Submit for review</button>
           </form>

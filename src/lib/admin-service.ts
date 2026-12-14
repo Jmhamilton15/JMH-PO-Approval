@@ -15,6 +15,8 @@ export async function proposeDoa(actor: Actor, config: DoaConfig, changeNote: st
   if (!changeNote.trim()) throw new Error("Describe the change and the reason for it");
   const errs = validateConfig(config);
   if (errs.length) throw new Error(errs.join(". "));
+  // The extra-review amount is a site setting, not part of the DOA, so it is never stored in a version.
+  config = { ...config, sites: Object.fromEntries(Object.entries(config.sites).map(([c, r]) => [c, { optionalRoles: r.optionalRoles, limitOverrides: r.limitOverrides }])) };
   return prisma.$transaction(async (tx) => {
     if (await tx.doaVersion.findFirst({ where: { status: "PENDING" } }))
       throw new Error("A DOA change is already waiting for review. Approve or reject it first.");
@@ -59,7 +61,6 @@ export async function proposeSiteChange(actor: Actor, site: SiteRecord, rules: S
   config.sites[record.code] = {
     optionalRoles: rules.optionalRoles.filter((r) => OPTIONAL_ROLES.includes(r)),
     limitOverrides: rules.limitOverrides,
-    ...(rules.reviewAbove !== undefined ? { reviewAbove: rules.reviewAbove } : {}),
   };
   return proposeDoa(actor, config, changeNote, record);
 }
@@ -257,5 +258,28 @@ export async function replaceSiteCodes(
       data: { site: site.code, before: before.length, after: rows.length, ...diff, note: changeNote.trim() },
     });
     return { count: rows.length, ...diff };
+  });
+}
+
+/**
+ * Sets the amount above which a site's POs also go to its extra reviewer. It only adds a step on top
+ * of the DOA, so it saves at once without a second administrator; the audit trail records it.
+ * Who the reviewer is stays a role change, which does need a second administrator.
+ */
+export async function setReviewAmount(actor: Actor, siteCode: string, amount: number | null, changeNote: string) {
+  if (!isDoaAdmin(actor)) throw new Error("Only a DOA Administrator can set the extra review amount");
+  if (amount !== null && !(Number.isFinite(amount) && amount >= 0 && amount <= 1e10)) throw new Error("Enter an amount of zero or more, or leave it blank to turn extra review off");
+  if (!changeNote.trim()) throw new Error("Say what is changing and why");
+  if (changeNote.length > 1000) throw new Error("The reason is too long (1,000 characters at most)");
+  return prisma.$transaction(async (tx) => {
+    const site = await tx.site.findUnique({ where: { code: siteCode } });
+    if (!site) throw new Error(`Site ${siteCode} not found`);
+    const before = site.reviewAbove === null ? null : Number(site.reviewAbove);
+    if (before === amount) throw new Error("Nothing changed");
+    await tx.site.update({ where: { id: site.id }, data: { reviewAbove: amount === null ? null : amount.toFixed(2) } });
+    await audit(tx, {
+      actorId: actor.id, actor: actor.name, entity: "Site", entityId: site.id, action: "REVIEW_AMOUNT_SET",
+      data: { site: site.code, before, after: amount, note: changeNote.trim() },
+    });
   });
 }

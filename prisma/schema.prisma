@@ -17,6 +17,9 @@ model Site {
   /// Business unit. BU CFO and BU President approve only for sites in their BU.
   bu          String           @default("")
   address     String
+  /// POs above this amount also go to the site's extra reviewer (not a DOA role). Null = off.
+  /// Kept outside the DOA versions: it only adds a step, so it saves at once (audited).
+  reviewAbove Decimal?         @db.Decimal(14, 2)
   roles       RoleAssignment[]
   orders      PurchaseOrder[]
   roleChanges RoleChange[]

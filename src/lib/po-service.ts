@@ -13,7 +13,14 @@ type Actor = { id: string; name: string };
 export async function activeDoa(tx: Tx | typeof prisma = prisma) {
   const v = await tx.doaVersion.findFirst({ where: { status: "ACTIVE" }, orderBy: { versionNo: "desc" } });
   if (!v) throw new Error("No active DOA version");
-  return { ...v, config: v.config as unknown as DoaConfig };
+  const config = structuredClone(v.config as unknown as DoaConfig);
+  // The extra-review amount lives on the site, not in the DOA version, so it is laid over the DOA here.
+  const sites = await tx.site.findMany({ select: { code: true, reviewAbove: true } });
+  for (const s of sites) {
+    const rules = (config.sites[s.code] ??= { optionalRoles: [], limitOverrides: {} });
+    rules.reviewAbove = s.reviewAbove === null ? undefined : Number(s.reviewAbove);
+  }
+  return { ...v, config };
 }
 
 /**
